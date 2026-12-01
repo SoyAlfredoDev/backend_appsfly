@@ -106,7 +106,7 @@ function buildPublicPayload(sale, business) {
     const payments = (sale.Payment ?? []).map(mapPaymentRow);
     const total = Number(sale.saleTotal ?? 0);
     const totalPayments = payments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
-    const pendingAmount = total - totalPayments;
+    const pendingAmount = sale.saleCancelledAt ? 0 : total - totalPayments;
     const netTotal = Math.round(total / (1 + IVA_RATE));
     const ivaTotal = total - netTotal;
 
@@ -133,6 +133,7 @@ function buildPublicPayload(sale, business) {
 
     return {
         saleNumber: sale.saleNumber,
+        cancelledAt: sale.saleCancelledAt ?? null,
         saleDate,
         documentType: sale.documentType,
         documentLabel,

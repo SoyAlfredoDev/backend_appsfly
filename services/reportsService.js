@@ -58,7 +58,7 @@ export async function getMonthlySalesReport(
 ) {
   const { startDate, endDate } = localMonthRange(month, year, timeZone);
 
-  const [summary, sales] = await Promise.all([
+  const [summary, sales, cancellations] = await Promise.all([
     prisma.sale.aggregate({
       _sum: {
         saleTotal: true,
@@ -67,11 +67,12 @@ export async function getMonthlySalesReport(
       },
       _count: { saleId: true },
       where: {
+        saleCancelledAt: null,
         createdAt: { gte: startDate, lt: endDate },
       },
     }),
     prisma.sale.findMany({
-      where: { createdAt: { gte: startDate, lt: endDate } },
+      where: { saleCancelledAt: null, createdAt: { gte: startDate, lt: endDate } },
       select: {
         saleId: true,
         saleNumber: true,
@@ -88,6 +89,11 @@ export async function getMonthlySalesReport(
       },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.sale.aggregate({
+      where: { saleCancelledAt: { gte: startDate, lt: endDate } },
+      _count: true,
+      _sum: { saleTotal: true },
+    }),
   ]);
 
   return {
@@ -98,6 +104,8 @@ export async function getMonthlySalesReport(
       totalPaid: summary._sum.saleTotalPayments ?? 0,
       totalPending: summary._sum.salePendingAmount ?? 0,
       transactionCount: summary._count.saleId ?? 0,
+      cancelledCount: cancellations._count,
+      cancelledTotal: cancellations._sum.saleTotal ?? 0,
     },
     rows: sales.map((sale) => ({
       id: sale.saleId,
@@ -125,7 +133,7 @@ export async function getYearlySalesReport(year, prisma, timeZone = DEFAULT_BUSI
             COALESCE(SUM("saleTotalPayments"), 0)::int AS "totalPaid",
             COALESCE(SUM("salePendingAmount"), 0)::int AS "totalPending"
         FROM "Sale"
-        WHERE "createdAt" >= $2 AND "createdAt" < $3
+        WHERE "saleCancelledAt" IS NULL AND "createdAt" >= $2 AND "createdAt" < $3
         GROUP BY EXTRACT(MONTH FROM (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE $1))
         ORDER BY month ASC
         `,
@@ -187,7 +195,7 @@ export async function getInventoryMovementsReport(
     ...(categoryId ? { product: { categoryId } } : {}),
   };
 
-  const [saleMovements, purchaseMovements, productCount] = await Promise.all([
+  const [saleMovements, purchaseMovements, returns, productCount] = await Promise.all([
     prisma.saleDetail.findMany({
       where: saleWhere,
       select: {
@@ -224,11 +232,37 @@ export async function getInventoryMovementsReport(
       },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.inventoryMovement.findMany({
+      where: {
+        createdAt: { gte: start, lte: end },
+        movementType: "ANULACION_VENTA",
+        ...(categoryId ? { productStock: { product: { categoryId } } } : {}),
+      },
+      select: {
+        movementId: true,
+        quantityDelta: true,
+        referenceLabel: true,
+        createdAt: true,
+        productStock: {
+          select: {
+            product: {
+              select: {
+                productSKU: true,
+                productName: true,
+                category: { select: { categoryName: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
     productFilter ? prisma.product.count({ where: productFilter }) : prisma.product.count(),
   ]);
 
   const outboundQty = saleMovements.reduce((sum, row) => sum + row.saleDetailQuantity, 0);
-  const inboundQty = purchaseMovements.reduce((sum, row) => sum + row.purchaseDetailQuantity, 0);
+  const inboundQty =
+    purchaseMovements.reduce((sum, row) => sum + row.purchaseDetailQuantity, 0) +
+    returns.reduce((sum, row) => sum + row.quantityDelta, 0);
 
   const rows = [
     ...saleMovements.map((row) => ({
@@ -253,6 +287,17 @@ export async function getInventoryMovementsReport(
       quantity: row.purchaseDetailQuantity,
       total: row.purchaseDetailTotal,
     })),
+    ...returns.map((row) => ({
+      id: row.movementId,
+      movementType: "REPOSICIÓN",
+      documentNumber: row.referenceLabel ?? "—",
+      date: row.createdAt,
+      sku: row.productStock.product.productSKU,
+      productName: row.productStock.product.productName,
+      category: row.productStock.product.category?.categoryName ?? "—",
+      quantity: row.quantityDelta,
+      total: null,
+    })),
   ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
   return {
@@ -260,7 +305,7 @@ export async function getInventoryMovementsReport(
     period: { startDate, endDate, categoryId: categoryId || null },
     summary: {
       outboundMovements: saleMovements.length,
-      inboundMovements: purchaseMovements.length,
+      inboundMovements: purchaseMovements.length + returns.length,
       outboundQuantity: outboundQty,
       inboundQuantity: inboundQty,
       netQuantity: inboundQty - outboundQty,
@@ -315,12 +360,14 @@ export async function getSalesBySellerReport(
         _count: { saleId: true },
         where: {
           createdByUserId: sellerFilter,
+          saleCancelledAt: null,
           createdAt: { gte: start, lte: end },
         },
       }),
       prisma.sale.findMany({
         where: {
           createdByUserId: sellerFilter,
+          saleCancelledAt: null,
           createdAt: { gte: start, lte: end },
         },
         select: {
@@ -374,7 +421,7 @@ export async function getSalesBySellerReport(
 
   const groups = await prisma.sale.groupBy({
     by: ["createdByUserId"],
-    where: { createdAt: { gte: start, lte: end } },
+    where: { saleCancelledAt: null, createdAt: { gte: start, lte: end } },
     _sum: {
       saleTotal: true,
       saleTotalPayments: true,

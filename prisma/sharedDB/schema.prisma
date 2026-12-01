@@ -36,6 +36,7 @@ model User {
   Category                   Category[]
   Sale                       Sale[]                @relation("SaleCreatedBy")
   salesDelivered             Sale[]                @relation("SaleDeliveredBy")
+  salesCancelled             Sale[]                @relation("SaleCancelledBy")
   Payment                    Payment[]
   SaleDetail                 SaleDetail[]
   Purchase                   Purchase[]            @relation("PurchaseCreatedBy")
@@ -356,46 +357,53 @@ model ProductAttributeValue {
 }
 
 model Sale {
-  businessId            String                @default(dbgenerated("current_setting('app.current_business_id', true)"))
-  saleId                String                @id
-  saleCustomerId        String
-  saleTotal             Int
-  saleTotalPayments     Int
-  salePendingAmount     Int
-  createdByUserId       String
-  saleComment           String?
+  businessId             String                @default(dbgenerated("current_setting('app.current_business_id', true)"))
+  saleId                 String                @id
+  saleCustomerId         String
+  saleTotal              Int
+  saleTotalPayments      Int
+  salePendingAmount      Int
+  createdByUserId        String
+  saleComment            String?
   /**
    * STANDARD en el registro completo. QUICK en la caja rápida.
    */
-  saleChannel           SaleChannel           @default(STANDARD)
+  saleChannel            SaleChannel           @default(STANDARD)
   /**
    * Comprobante / respaldo visual — URL Cloudinary (opcional)
    */
-  saleImageUrl          String?
-  saleNumber            String?
-  user                  User                  @relation("SaleCreatedBy", fields: [businessId, createdByUserId], references: [businessId, userId])
-  customer              Customer              @relation(fields: [businessId, saleCustomerId], references: [businessId, customerId])
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
-  SaleDetail            SaleDetail[]
-  Payment               Payment[]
-  taxDocuments          TaxDocument[]
-  WorkOrder             WorkOrder[]
-  PurchaseCertificate   PurchaseCertificate[]
+  saleImageUrl           String?
+  saleNumber             String?
+  user                   User                  @relation("SaleCreatedBy", fields: [businessId, createdByUserId], references: [businessId, userId])
+  customer               Customer              @relation(fields: [businessId, saleCustomerId], references: [businessId, customerId])
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  SaleDetail             SaleDetail[]
+  Payment                Payment[]
+  taxDocuments           TaxDocument[]
+  WorkOrder              WorkOrder[]
+  PurchaseCertificate    PurchaseCertificate[]
   /**
    * Tipo de comprobante solicitado al registrar la venta
    */
-  documentType          DocumentType          @default(RECEIPT)
+  documentType           DocumentType          @default(RECEIPT)
   /**
    * Control de entrega de productos (independiente del pago)
    */
-  saleDeliveryStatus    SaleDeliveryStatus?
-  saleDeliveredAt       DateTime?
-  saleDeliveredByUserId String?
-  deliveredBy           User?                 @relation("SaleDeliveredBy", fields: [businessId, saleDeliveredByUserId], references: [businessId, userId])
+  saleDeliveryStatus     SaleDeliveryStatus?
+  saleDeliveredAt        DateTime?
+  saleDeliveredByUserId  String?
+  deliveredBy            User?                 @relation("SaleDeliveredBy", fields: [businessId, saleDeliveredByUserId], references: [businessId, userId])
+  saleCancelledAt        DateTime?
+  saleCancelledByUserId  String?
+  saleCancellationReason String?
+  saleCreditNoteFolio    Int?
+  cancelledBy            User?                 @relation("SaleCancelledBy", fields: [businessId, saleCancelledByUserId], references: [businessId, userId], onDelete: Restrict)
 
+  @@unique([businessId, saleCreditNoteFolio])
   @@unique([businessId, saleId])
   @@index([businessId])
+  @@index([businessId, saleCancelledAt])
 }
 
 model SaleDetail {
@@ -462,6 +470,9 @@ model DailySales {
   dailySalesNumberOfSales  Int?
   dailySalesTotalIncome    Int?
   dailySalesDetailIncome   Json?
+  dailySalesTotalRefunds   Int?
+  dailySalesCancelledCount Int?
+  dailySalesCancelledTotal Int?
   /**
    * Efectivo que el libro espera en el cajón al cierre de ese día.
    */

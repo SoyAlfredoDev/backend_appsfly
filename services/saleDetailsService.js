@@ -1,3 +1,4 @@
+import { assertSaleActive } from "./sales/saleCancellationService.js";
 import { applyInventoryMovement, InsufficientStockError } from "./inventory/inventoryService.js";
 import { businessDateRangeBoundsUtc, DEFAULT_BUSINESS_TIMEZONE } from "../libs/businessTimezone.js";
 
@@ -22,14 +23,14 @@ export const createDetailSale = async (data, prisma) => {
                 }
             }
 
+            const sale = await tx.sale.findUnique({
+                where: { saleId: data.saleId },
+                select: { saleNumber: true, saleCancelledAt: true },
+            });
+            assertSaleActive(sale);
             const saleDetail = await tx.saleDetail.create({ data });
 
             if (data.saleDetailType === "PRODUCT" && data.saleDetailProductId) {
-                const sale = await tx.sale.findUnique({
-                    where: { saleId: data.saleId },
-                    select: { saleNumber: true },
-                });
-
                 await applyInventoryMovement(tx, {
                     productId: data.saleDetailProductId,
                     movementType: "VENTA",
@@ -44,7 +45,7 @@ export const createDetailSale = async (data, prisma) => {
             }
 
             return saleDetail;
-        });
+        }, { isolationLevel: "Serializable" });
     } catch (error) {
         console.error("(salesServices.js): Error creating detail sale:", error);
         throw error;

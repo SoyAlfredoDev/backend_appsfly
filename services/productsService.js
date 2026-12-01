@@ -478,7 +478,7 @@ export const getProductWithAnalytics = async (productId, prisma, page = 1, limit
         });
 
         const analyticsPromise = prisma.saleDetail.aggregate({
-            where: { saleDetailProductId: productId },
+            where: { saleDetailProductId: productId, sale: { saleCancelledAt: null } },
             _sum: {
                 saleDetailTotal: true,
                 saleDetailQuantity: true,
@@ -491,6 +491,7 @@ export const getProductWithAnalytics = async (productId, prisma, page = 1, limit
         const chartSourcePromise = prisma.saleDetail.findMany({
             where: {
                 saleDetailProductId: productId,
+                sale: { saleCancelledAt: null },
                 createdAt: {
                     gte: sixMonthsAgo,
                 },

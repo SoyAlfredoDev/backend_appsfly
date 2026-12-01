@@ -12,6 +12,19 @@ import { amountPayload, TRANSACTION_TYPES } from "./cashBook.js";
 /**
  * Registra un movimiento financiero (idempotente por tabla + registro + tipo).
  * @param {import('@prisma/client').PrismaClient | object} prisma
+ * @param {object} entry
+ * @param {string} [entry.transactionId]
+ * @param {import('./cashBook.js').TransactionType} entry.transactionType
+ * @param {string | number | null} entry.transactionMethod
+ * @param {string | null} entry.transactionTable
+ * @param {string | null} entry.transactionRecordId
+ * @param {number} entry.amount
+ * @param {import('./cashBook.js').TransactionDirection} entry.direction
+ * @param {string | null} entry.description
+ * @param {string} entry.createdByUserId
+ * @param {Date} [entry.createdAt]
+ * @param {unknown} [entry.transactionOldValue]
+ * @param {Record<string, unknown> | null} [entry.meta]
  */
 export async function recordFinancialTransaction(
     prisma,
@@ -25,6 +38,7 @@ export async function recordFinancialTransaction(
         direction,
         description,
         createdByUserId,
+        createdAt,
         transactionOldValue = null,
         meta = null,
     },
@@ -64,6 +78,7 @@ export async function recordFinancialTransaction(
             transactionNewValue: amountPayload(amount, direction, meta),
             transactionDescription: description?.trim() || null,
             createdByUserId,
+            ...(createdAt ? { createdAt } : {}),
         },
     });
 }

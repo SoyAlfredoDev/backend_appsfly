@@ -197,11 +197,11 @@ async function getTenantOperationalData(businessId) {
             recentExpenses,
             recentTransactions,
         ] = await Promise.all([
-            prisma.sale.count(),
+            prisma.sale.count({ where: { saleCancelledAt: null } }),
             prisma.product.count(),
             prisma.expense.count(),
             prisma.customer.count(),
-            prisma.sale.aggregate({ _sum: { saleTotal: true } }),
+            prisma.sale.aggregate({ where: { saleCancelledAt: null }, _sum: { saleTotal: true } }),
             prisma.sale.findMany({
                 take: 5,
                 orderBy: { createdAt: "desc" },

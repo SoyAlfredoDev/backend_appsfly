@@ -24,6 +24,7 @@ import {
 } from "../services/database/sharedTenantClient.js";
 import { businessDayBoundsUtc } from "../libs/businessTimezone.js";
 import { closureToday } from "../services/financial/dailyClosure.js";
+import { getCashAvailableDetail } from "../services/transactionsService.js";
 
 const dedicatedUrl =
   process.env.TEST_ISOLATED_DATABASE === "true" && process.env.TEST_DEDICATED_DATABASE_URL;
@@ -234,13 +235,13 @@ describe.each(["dedicated", "shared"] as const)("cierres con PostgreSQL %s", (mo
         dailySalesNumberOfSales: 1,
         dailySalesTotalSales: 170000,
         dailySalesTotalIncome: 34000,
-        dailySalesDetailIncome: { "0": 12000, "2": 22000 },
+        dailySalesDetailIncome: { "0": 12000, "2": 22000, pendingSalesBalance: 170000 },
         dailySalesExpectedCash: 21100,
         dailySalesCountedCash: 22000,
         dailySalesCashDifference: 900,
       });
       const detail = await request(app).get(`/dailySales/${saved.dailySalesId}/detail`).expect(200);
-      expect(detail.body.totals).toMatchObject({ sales: 170000, income: 34000 });
+      expect(detail.body.totals).toMatchObject({ sales: 170000, income: 34000, pending: 170000 });
       expect(detail.body.payments).toHaveLength(2);
       const invalidBulk = await request(app)
         .post("/dailySales/close-all-pending")
@@ -299,6 +300,77 @@ describe.each(["dedicated", "shared"] as const)("cierres con PostgreSQL %s", (mo
         "DAY_CLOSED",
       );
       expect((await request(app).get("/dailySales").expect(200)).body).toHaveLength(5);
+    });
+
+    it("mantiene por separado el saldo de ventas vigentes, los abonos y las devoluciones del cierre", async () => {
+      const day = "2025-10-07";
+      const { start, endExclusive } = businessDayBoundsUtc(day, timeZone);
+      const cancelledSale = await sale(start, 30000);
+      const activeSale = await sale(start, 20000);
+      await prisma.sale.update({
+        where: { saleId: cancelledSale },
+        data: { saleCancelledAt: new Date(start.getTime() + 1000), salePendingAmount: 0 },
+      });
+      const paid = await prisma.payment.create({
+        data: {
+          paymentId: randomUUID(),
+          saleId: cancelledSale,
+          paymentMethod: "2",
+          paymentAmount: 30000,
+          createdAt: start,
+          createdByUserId: userId,
+        },
+      });
+      await prisma.payment.create({
+        data: {
+          paymentId: randomUUID(),
+          saleId: activeSale,
+          paymentMethod: "2",
+          paymentAmount: 10000,
+          createdAt: endExclusive,
+          createdByUserId: userId,
+        },
+      });
+      await prisma.transactions.create({
+        data: {
+          transactionType: "SALE_REFUND",
+          transactionMethod: "2",
+          transactionTable: "Payment",
+          transactionRecordId: paid.paymentId,
+          transactionNewValue: { amount: 30000, direction: "OUT" },
+          createdAt: start,
+          createdByUserId: userId,
+        },
+      });
+
+      const saved = await request(app)
+        .post("/dailySales")
+        .send({ dailySalesDay: day, withoutCashCount: true })
+        .expect(201);
+      expect(saved.body).toMatchObject({
+        dailySalesNumberOfSales: 1,
+        dailySalesTotalSales: 20000,
+        dailySalesTotalIncome: 30000,
+        dailySalesTotalRefunds: 30000,
+        dailySalesDetailIncome: { pendingSalesBalance: 20000 },
+      });
+      const detail = await request(app)
+        .get(`/dailySales/${saved.body.dailySalesId}/detail`)
+        .expect(200);
+      expect(detail.body.sales).toEqual([
+        expect.objectContaining({ saleId: activeSale, paid: 0, pending: 20000 }),
+      ]);
+      expect(detail.body.payments).toEqual([
+        expect.objectContaining({ paymentId: paid.paymentId }),
+      ]);
+      expect(detail.body.totals).toMatchObject({ pending: 20000, netIncome: 0 });
+      expect((await getCashAvailableDetail(prisma)).expenses).toContainEqual(
+        expect.objectContaining({
+          saleId: cancelledSale,
+          origin: "Devolución de venta",
+          amount: 30000,
+        }),
+      );
     });
   });
 });

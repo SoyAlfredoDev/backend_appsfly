@@ -339,6 +339,8 @@ export async function addGeneralSalePayment(
     }
     const sale = await tx.sale.findUnique({ where: { saleId } });
     if (!sale) throw new GeneralSaleError(404, "SALE_NOT_FOUND", "Venta no encontrada.");
+    if (sale.saleCancelledAt)
+      throw new GeneralSaleError(409, "SALE_CANCELLED", "La venta está anulada.");
     const amounts = reconcileStoredBalance
       ? await readSaleAmounts(tx, saleId)
       : { total: sale.saleTotal, paid: sale.saleTotalPayments, pending: sale.salePendingAmount };
@@ -385,6 +387,7 @@ async function readSaleAmounts(tx: Prisma.TransactionClient, saleId: string) {
 export async function listGeneralReceivables(prisma: PrismaClient, page: number, query: string) {
   const limit = 30;
   const where: Prisma.SaleWhereInput = {
+    saleCancelledAt: null,
     salePendingAmount: { gt: 0 },
     ...(query && {
       AND: query.split(/\s+/).map((term) => ({
@@ -421,6 +424,7 @@ export async function listGeneralReceivables(prisma: PrismaClient, page: number,
       const balances = await tx.sale.groupBy({
         by: ["saleCustomerId"],
         where: {
+          saleCancelledAt: null,
           salePendingAmount: { gt: 0 },
           saleCustomerId: { in: [...new Set(sales.map((sale) => sale.saleCustomerId))] },
         },

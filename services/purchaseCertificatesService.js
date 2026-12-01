@@ -1,3 +1,4 @@
+import { assertSaleActive } from "./sales/saleCancellationService.js";
 import { randomUUID } from "crypto";
 import { getBusinessByIdService } from "./businessService.js";
 import {
@@ -15,6 +16,7 @@ const certificateInclude = {
             saleId: true,
             saleNumber: true,
             saleTotal: true,
+            saleCancelledAt: true,
             createdAt: true,
         },
     },
@@ -141,8 +143,8 @@ export const getPurchaseCertificateById = async (id, prisma) =>
  */
 export const createPurchaseCertificateFromSale = async (
     { saleId, createdByUserId, businessId, comment, issuedDate, responsibleName },
-    prisma,
-) => {
+    tenantPrisma,
+) => tenantPrisma.$transaction(async (prisma) => {
     const sale = await prisma.sale.findUnique({
         where: { saleId },
         include: {
@@ -160,11 +162,7 @@ export const createPurchaseCertificateFromSale = async (
         },
     });
 
-    if (!sale) {
-        const error = new Error("Venta no encontrada.");
-        error.statusCode = 404;
-        throw error;
-    }
+    assertSaleActive(sale);
 
     const business = businessId ? await getBusinessByIdService(businessId) : null;
     const businessTz = resolveBusinessTimezone(business);
@@ -206,15 +204,17 @@ export const createPurchaseCertificateFromSale = async (
         },
         include: certificateInclude,
     });
-};
+}, { isolationLevel: "Serializable" });
 
-export const updatePurchaseCertificate = async (id, body, prisma) => {
+export const updatePurchaseCertificate = async (id, body, tenantPrisma) => tenantPrisma.$transaction(async (prisma) => {
     const existing = await getPurchaseCertificateById(id, prisma);
     if (!existing) {
         const error = new Error("Certificado no encontrado.");
         error.statusCode = 404;
         throw error;
     }
+
+    assertSaleActive(existing.sale);
 
     if (existing.certificateStatus !== "DRAFT") {
         const error = new Error("Solo se pueden editar certificados en borrador.");
@@ -248,34 +248,32 @@ export const updatePurchaseCertificate = async (id, body, prisma) => {
         data.certificateTotal = computeTotal(detailsPayload);
     }
 
-    return prisma.$transaction(async (tx) => {
-        if (detailsPayload) {
-            await tx.purchaseCertificateDetail.deleteMany({
-                where: { purchaseCertificateId: id },
-            });
-            await tx.purchaseCertificateDetail.createMany({
-                data: detailsPayload.map((d) => ({
-                    ...d,
-                    purchaseCertificateId: id,
-                })),
-            });
-        }
-
-        return tx.purchaseCertificate.update({
+    if (detailsPayload) {
+        await prisma.purchaseCertificateDetail.deleteMany({
             where: { purchaseCertificateId: id },
-            data,
-            include: certificateInclude,
         });
+        await prisma.purchaseCertificateDetail.createMany({
+            data: detailsPayload.map((d) => ({
+                ...d,
+                purchaseCertificateId: id,
+            })),
+        });
+    }
+
+    return prisma.purchaseCertificate.update({
+        where: { purchaseCertificateId: id },
+        data,
+        include: certificateInclude,
     });
-};
+}, { isolationLevel: "Serializable" });
 
 /**
  * Emite el certificado: congela contenido y refresca snapshot de negocio.
  */
 export const issuePurchaseCertificate = async (
     { purchaseCertificateId, issuedByUserId, businessId },
-    prisma,
-) => {
+    tenantPrisma,
+) => tenantPrisma.$transaction(async (prisma) => {
     const existing = await getPurchaseCertificateById(purchaseCertificateId, prisma);
     if (!existing) {
         const error = new Error("Certificado no encontrado.");
@@ -293,6 +291,7 @@ export const issuePurchaseCertificate = async (
         throw error;
     }
 
+    assertSaleActive(existing.sale);
     const included = (existing.details || []).filter((d) => d.lineIncluded);
     if (included.length === 0) {
         const error = new Error("El certificado debe incluir al menos un producto o ítem.");
@@ -315,7 +314,7 @@ export const issuePurchaseCertificate = async (
         },
         include: certificateInclude,
     });
-};
+}, { isolationLevel: "Serializable" });
 
 export const voidPurchaseCertificate = async (id, prisma) => {
     const existing = await getPurchaseCertificateById(id, prisma);

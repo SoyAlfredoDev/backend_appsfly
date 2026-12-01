@@ -25,6 +25,9 @@ export const createDailySaleController = async (req, res) => {
         return res.status(201).json(createdDailySale);
 
     } catch (error) {
+        if (error.code === "P2034") {
+            return res.status(409).json({ message: "La caja cambió durante el cierre. Actualiza e intenta nuevamente.", code: "CLOSURE_CONFLICT" });
+        }
         if ((error.statusCode || error.status) && error.code) {
             return res.status(error.statusCode ?? error.status).json({
                 message: error.message,

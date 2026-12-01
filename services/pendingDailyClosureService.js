@@ -50,8 +50,14 @@ export async function getAllPendingClosureDates(
                 ("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz},
                 'YYYY-MM-DD'
             ) AS day
-            FROM "Sale"
-            WHERE "createdAt" < ${start}
+            FROM (
+                SELECT "createdAt" FROM "Sale" WHERE "createdAt" < ${start}
+                UNION ALL
+                SELECT "saleCancelledAt" FROM "Sale" WHERE "saleCancelledAt" < ${start}
+                UNION ALL
+                SELECT "createdAt" FROM "Transactions"
+                WHERE "createdAt" < ${start} AND "transactionType" = 'SALE_REFUND'
+            ) AS activity
         )
         SELECT day FROM sale_days
         WHERE NOT EXISTS (

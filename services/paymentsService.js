@@ -1,3 +1,4 @@
+import { assertSaleActive } from "./sales/saleCancellationService.js";
 
 
 import {
@@ -30,10 +31,11 @@ export const createPaymentService = async (data, prisma) => {
         return await prisma.$transaction(async (tx) => {
             const sale = await tx.sale.findUnique({
                 where: { saleId: data.saleId },
-                select: { saleNumber: true },
+                select: { saleNumber: true, saleCancelledAt: true },
             });
-            return recordSalePayment(tx, data, sale?.saleNumber);
-        });
+            assertSaleActive(sale);
+            return recordSalePayment(tx, data, sale.saleNumber);
+        }, { isolationLevel: "Serializable" });
     } catch (error) {
         console.error("(paymentsService.js): Error creating payment:", error);
         throw error;

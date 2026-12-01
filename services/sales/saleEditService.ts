@@ -1,3 +1,4 @@
+import { assertSaleActive } from "./saleCancellationService.js";
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient, Payment } from "../../src/generated/business/index.js";
 import {
@@ -38,10 +39,11 @@ function dateKey(value: Date | string, timeZone: string): string {
 }
 
 export function getSaleEditability(
-  sale: { createdAt: Date | string } | null,
+  sale: { createdAt: Date | string; saleCancelledAt?: Date | null } | null,
   { today, timeZone = DEFAULT_BUSINESS_TIMEZONE, isClosed = false }: EditOptions = {},
 ) {
   if (!sale) return { allowed: false, reason: "SALE_NOT_FOUND" };
+  if (sale.saleCancelledAt) return { allowed: false, reason: "SALE_CANCELLED" };
   const currentDate = today || dateKey(new Date(), timeZone);
   const saleDate = dateKey(sale.createdAt, timeZone);
   const yesterday = addDaysToDateKey(currentDate, -1);
@@ -208,6 +210,7 @@ export async function updateSaleAsAdmin({
         },
       });
       if (!sale) fail(404, "SALE_NOT_FOUND", "Venta no encontrada.");
+      assertSaleActive(sale);
       assertSaleTenant(sale, businessId);
 
       const saleDate = dateKey(sale.createdAt, timeZone);

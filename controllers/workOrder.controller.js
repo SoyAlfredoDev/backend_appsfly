@@ -9,6 +9,18 @@ import {
     deleteWorkOrder,
 } from "../services/workOrdersService.js";
 
+function workOrderWriteError(res, error, action) {
+    if (error.code === "P2034") {
+        return res.status(409).json({
+            code: "WORK_ORDER_CHANGED",
+            message: "La orden o la venta cambió. Recarga los datos e inténtalo nuevamente.",
+        });
+    }
+    const status = error.statusCode ?? 500;
+    if (status >= 500) console.error(`(workOrder.controller.js): ${action}:`, error);
+    return res.status(status).json({ message: error.message, code: error.code });
+}
+
 export const listWorkOrdersController = async (req, res) => {
     try {
         const workOrders = await getWorkOrders(req.prisma, {
@@ -69,9 +81,7 @@ export const generateWorkOrdersController = async (req, res) => {
             workOrders,
         });
     } catch (error) {
-        const status = error.statusCode ?? 500;
-        if (status >= 500) console.error("(workOrder.controller.js): generate:", error);
-        res.status(status).json({ message: error.message, code: error.code });
+        workOrderWriteError(res, error, "generate");
     }
 };
 
@@ -97,9 +107,7 @@ export const updateWorkOrderStatusController = async (req, res) => {
         });
         res.status(200).json(workOrder);
     } catch (error) {
-        const statusCode = error.statusCode ?? 500;
-        if (statusCode >= 500) console.error("(workOrder.controller.js): status:", error);
-        res.status(statusCode).json({ message: error.message, code: error.code });
+        workOrderWriteError(res, error, "status");
     }
 };
 
@@ -108,9 +116,7 @@ export const receiveWorkOrderController = async (req, res) => {
         const workOrder = await receiveWorkOrder(req.params.id, req.prisma);
         res.status(200).json(workOrder);
     } catch (error) {
-        const status = error.statusCode ?? 500;
-        if (status >= 500) console.error("(workOrder.controller.js): receive:", error);
-        res.status(status).json({ message: error.message, code: error.code });
+        workOrderWriteError(res, error, "receive");
     }
 };
 
@@ -119,8 +125,6 @@ export const deleteWorkOrderController = async (req, res) => {
         await deleteWorkOrder(req.params.id, req.prisma);
         res.status(200).json({ message: "Orden de trabajo eliminada." });
     } catch (error) {
-        const status = error.statusCode ?? 500;
-        if (status >= 500) console.error("(workOrder.controller.js): delete:", error);
-        res.status(status).json({ message: error.message, code: error.code });
+        workOrderWriteError(res, error, "delete");
     }
 };

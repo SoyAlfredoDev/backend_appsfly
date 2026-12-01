@@ -116,6 +116,12 @@ export async function sendSaleReceiptEmailToCustomer(saleId, businessId, prisma)
         throw error;
     }
 
+    if (sale.saleCancelledAt) {
+        const error = new Error("La venta está anulada.");
+        error.statusCode = 409;
+        error.code = "SALE_CANCELLED";
+        throw error;
+    }
     const customerEmail = sale.customer?.customerEmail?.trim();
     if (!customerEmail) {
         const error = new Error("El cliente no tiene correo electrónico registrado.");

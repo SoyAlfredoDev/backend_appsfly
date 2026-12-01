@@ -1,3 +1,5 @@
+import { parseStoredAmount, TRANSACTION_TYPES } from "./financial/cashBook.js";
+import { assertSaleActive } from "./sales/saleCancellationService.js";
 import { getTodayBusinessDate } from '../libs/businessDate.js';
 import {
     businessDateRangeBoundsUtc,
@@ -59,7 +61,7 @@ function mapSaleListRow(salesOriginal) {
         ...salesOriginal,
         saleTotalPayments: totalPayments,
         saleTotal: totalDetails,
-        salePendingAmount: totalDetails - totalPayments,
+        salePendingAmount: salesOriginal.saleCancelledAt ? 0 : totalDetails - totalPayments,
         saleDate,
     };
 }
@@ -95,6 +97,7 @@ export const getSales = async (prisma, options = {}) => {
 
         const where = {};
         if (deliveryStatus && deliveryStatus !== 'all') {
+            where.saleCancelledAt = null;
             if (deliveryByWorkOrders) {
                 // Óptica: pendiente = tiene OT no entregada; entregado = tiene OT y todas entregadas
                 if (deliveryStatus === 'pending') {
@@ -184,9 +187,33 @@ export const getSalesForDashboardView = async (
             where = { createdAt: { gte: start, lt: endExclusive } };
         }
 
+        let netIncomeBySale;
         if (view === 'todayIncome') {
-            where.saleTotalPayments = { gt: 0 };
+            const movements = await prisma.transactions.findMany({
+                where: {
+                    ...where,
+                    transactionTable: "Payment",
+                    transactionType: { in: [TRANSACTION_TYPES.PAYMENT, TRANSACTION_TYPES.SALE_REFUND] },
+                },
+                select: { transactionRecordId: true, transactionNewValue: true },
+            });
+            const paymentIds = movements.map((movement) => movement.transactionRecordId).filter(Boolean);
+            if (!paymentIds.length) return [];
+            const payments = await prisma.payment.findMany({
+                where: { paymentId: { in: paymentIds } },
+                select: { paymentId: true, saleId: true },
+            });
+            const saleIds = new Map(payments.map((payment) => [payment.paymentId, payment.saleId]));
+            netIncomeBySale = new Map();
+            for (const movement of movements) {
+                const saleId = saleIds.get(movement.transactionRecordId);
+                if (!saleId) continue;
+                const { amount, direction } = parseStoredAmount(movement.transactionNewValue);
+                netIncomeBySale.set(saleId, (netIncomeBySale.get(saleId) ?? 0) + (direction === "OUT" ? -amount : amount));
+            }
+            where = { saleId: { in: [...netIncomeBySale.keys()] } };
         }
+        if (view !== 'todayIncome') where.saleCancelledAt = null;
         if (view === 'pending') {
             where.salePendingAmount = { gt: 0 };
         }
@@ -199,7 +226,10 @@ export const getSalesForDashboardView = async (
             },
         });
 
-        return salesOriginal.map(mapSaleListRow);
+        return salesOriginal.map((sale) => ({
+            ...mapSaleListRow(sale),
+            ...(netIncomeBySale && { netIncome: netIncomeBySale.get(sale.saleId) }),
+        }));
     } catch (error) {
         console.error("(salesServices.js): Error getting dashboard sales view:", error);
         throw error;
@@ -231,6 +261,7 @@ export const getSaleById = async (id, prisma) => {
                         userLastName: true
                     }
                 },
+                cancelledBy: { select: { userFirstName: true, userLastName: true } },
                 deliveredBy: {
                     select: {
                         userId: true,
@@ -260,7 +291,7 @@ export const getSaleById = async (id, prisma) => {
             saleTotalPayments: res.Payment.reduce((acc, payment) => acc + payment.paymentAmount, 0),
             saleTotal: res.SaleDetail.reduce((acc, detail) => acc + detail.saleDetailTotal, 0),
         };
-        saleFinal.salePendingAmount = saleFinal.saleTotal - saleFinal.saleTotalPayments;
+        saleFinal.salePendingAmount = res.saleCancelledAt ? 0 : saleFinal.saleTotal - saleFinal.saleTotalPayments;
         return saleFinal;
     } catch (error) {
         console.error("(salesServices.js): Error getting sale by ID:", error);
@@ -282,6 +313,7 @@ export const markSaleAsDelivered = async (saleId, userId, prisma) => {
         throw error;
     }
 
+    assertSaleActive(sale);
     const hasProducts = sale.SaleDetail?.some(
         (detail) => detail.saleDetailType === "PRODUCT",
     );
@@ -300,7 +332,7 @@ export const markSaleAsDelivered = async (saleId, userId, prisma) => {
     }
 
     return prisma.sale.update({
-        where: { saleId },
+        where: { saleId, saleCancelledAt: null, saleDeliveryStatus: "PENDING" },
         data: {
             saleDeliveryStatus: "DELIVERED",
             saleDeliveredAt: new Date(),
@@ -383,6 +415,7 @@ export const getMonthlySales = async (
                 saleTotal: true,
             },
             where: {
+                saleCancelledAt: null,
                 createdAt: {
                     gte: start,
                     lt: endExclusive,
@@ -394,6 +427,7 @@ export const getMonthlySales = async (
                 salePendingAmount: true,
             },
             where: {
+                saleCancelledAt: null,
                 createdAt: {
                     gte: start,
                     lt: endExclusive,
@@ -428,6 +462,7 @@ export const getDaySales = async (
                 saleTotal: true,
             },
             where: {
+                saleCancelledAt: null,
                 createdAt: {
                     gte: start,
                     lte: endInclusive,
@@ -473,7 +508,7 @@ export const getSalesByDate = async (
 
 export const countSalesService = async (prisma) => {
     try {
-        const count = await prisma.sale.count();
+        const count = await prisma.sale.count({ where: { saleCancelledAt: null } });
         return count;
     } catch (error) {
         console.error("(salesServices.js): Error counting sales:", error);
@@ -509,6 +544,7 @@ export const countSalesMonthService = async (
 
         const count = await prisma.sale.count({
             where: {
+                saleCancelledAt: null,
                 createdAt: {
                     gte: start,
                     lt: endExclusive,

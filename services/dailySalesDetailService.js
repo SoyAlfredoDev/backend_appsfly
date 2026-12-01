@@ -1,3 +1,4 @@
+import { closedSaleAmounts, closedSalesWhere, savedPendingSalesBalance } from './financial/closedSales.js';
 import { getPaymentByDateService } from './paymentsService.js';
 import {
     applyHourlySale,
@@ -33,11 +34,9 @@ export async function getDailySaleDetailService(
     const day = closureDayKey(closure.dailySalesDay);
     let sales = [];
     if (day) {
-        const { start, endInclusive } = businessDayBoundsUtc(day, timeZone);
+        const { start, endExclusive } = businessDayBoundsUtc(day, timeZone);
         sales = await prisma.sale.findMany({
-            where: {
-                createdAt: { gte: start, lte: endInclusive },
-            },
+            where: closedSalesWhere(start, endExclusive),
             include: {
                 customer: {
                     select: {
@@ -45,7 +44,10 @@ export async function getDailySaleDetailService(
                         customerLastName: true,
                     },
                 },
-                Payment: true,
+                Payment: {
+                    where: { createdAt: { lt: endExclusive } },
+                    select: { paymentAmount: true },
+                },
                 SaleDetail: {
                     select: {
                         saleDetailTotal: true,
@@ -67,10 +69,7 @@ export async function getDailySaleDetailService(
     }));
 
     const salesSummary = sales.map((sale) => {
-        const details = Array.isArray(sale.SaleDetail) ? sale.SaleDetail : [];
-        const salePayments = Array.isArray(sale.Payment) ? sale.Payment : [];
-        const saleTotal = details.reduce((acc, item) => acc + (item.saleDetailTotal || 0), 0);
-        const paid = salePayments.reduce((acc, payment) => acc + (payment.paymentAmount || 0), 0);
+        const { total: saleTotal, paid, pending } = closedSaleAmounts(sale);
         applyHourlySale(
             hourlySales,
             hourInTimezone(new Date(sale.createdAt), timeZone),
@@ -84,8 +83,8 @@ export async function getDailySaleDetailService(
             customerName: `${sale.customer?.customerFirstName ?? ''} ${sale.customer?.customerLastName ?? ''}`.trim(),
             saleTotal,
             paid,
-            pending: saleTotal - paid,
-            itemsCount: details.reduce((acc, item) => acc + (item.saleDetailQuantity || 0), 0),
+            pending,
+            itemsCount: sale.SaleDetail.reduce((acc, item) => acc + (item.saleDetailQuantity || 0), 0),
         };
     });
 
@@ -102,9 +101,11 @@ export async function getDailySaleDetailService(
         totals: {
             sales: closure.dailySalesTotalSales ?? 0,
             income: closure.dailySalesTotalIncome ?? 0,
-            pending:
-                (closure.dailySalesTotalSales ?? 0) -
-                (closure.dailySalesTotalIncome ?? 0),
+            refunds: closure.dailySalesTotalRefunds ?? 0,
+            netIncome: (closure.dailySalesTotalIncome ?? 0) - (closure.dailySalesTotalRefunds ?? 0),
+            cancelledCount: closure.dailySalesCancelledCount ?? 0,
+            cancelledTotal: closure.dailySalesCancelledTotal ?? 0,
+            pending: savedPendingSalesBalance(closure),
             transactions: closure.dailySalesNumberOfSales ?? 0,
         },
         meta: { timeZone, day },

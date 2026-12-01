@@ -9,6 +9,15 @@ import {
     deletePurchaseCertificate,
 } from "../services/purchaseCertificatesService.js";
 
+function certificateWriteConflict(res, error) {
+    if (error.code !== "P2034") return false;
+    res.status(409).json({
+        code: "CERTIFICATE_CHANGED",
+        message: "El certificado o la venta cambió. Recarga los datos e inténtalo nuevamente.",
+    });
+    return true;
+}
+
 export const listPurchaseCertificatesController = async (req, res) => {
     try {
         const certificates = await getPurchaseCertificates(req.prisma, {
@@ -72,6 +81,7 @@ export const createFromSaleController = async (req, res) => {
             certificate,
         });
     } catch (error) {
+        if (certificateWriteConflict(res, error)) return;
         const status = error.statusCode ?? 500;
         if (status >= 500) console.error("(purchaseCertificate.controller.js): create:", error);
         res.status(status).json({ message: error.message, code: error.code });
@@ -87,6 +97,7 @@ export const updateController = async (req, res) => {
         );
         res.status(200).json(certificate);
     } catch (error) {
+        if (certificateWriteConflict(res, error)) return;
         const status = error.statusCode ?? 500;
         if (status >= 500) console.error("(purchaseCertificate.controller.js): update:", error);
         res.status(status).json({ message: error.message, code: error.code });
@@ -108,6 +119,7 @@ export const issueController = async (req, res) => {
             certificate,
         });
     } catch (error) {
+        if (certificateWriteConflict(res, error)) return;
         const status = error.statusCode ?? 500;
         if (status >= 500) console.error("(purchaseCertificate.controller.js): issue:", error);
         res.status(status).json({ message: error.message, code: error.code });

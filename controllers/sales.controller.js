@@ -230,6 +230,12 @@ export const markSaleDeliveredController = async (req, res) => {
             sale,
         });
     } catch (error) {
+        if (error.code === "P2025") {
+            return res.status(409).json({
+                code: "SALE_CHANGED",
+                message: "La venta cambió. Recarga los datos e inténtalo nuevamente.",
+            });
+        }
         const status = error.statusCode ?? 500;
         if (status >= 500) {
             console.error("(sales.controller.js): Error marking sale delivered:", error);
@@ -271,6 +277,9 @@ export const getSaleShareLinkController = async (req, res) => {
             return res.status(404).json({ message: "Venta no encontrada." });
         }
 
+        if (sale.saleCancelledAt) {
+            return res.status(409).json({ message: "La venta está anulada.", code: "SALE_CANCELLED" });
+        }
         const link = await getOrCreateSaleShareLink(req.tenantBusinessId, id);
         res.status(200).json({
             message: "Share link ready",

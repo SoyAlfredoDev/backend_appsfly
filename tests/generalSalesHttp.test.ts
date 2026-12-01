@@ -224,7 +224,7 @@ describe("operación de Negocio general", () => {
     const result = await request(app).get("/sales/receivables");
     expect(result.status).toBe(200);
     expect(mocks.sale.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { salePendingAmount: { gt: 0 } } }),
+      expect.objectContaining({ where: { saleCancelledAt: null, salePendingAmount: { gt: 0 } } }),
     );
     expect(result.body).toMatchObject({
       totalPending: 35000,
@@ -283,6 +283,7 @@ describe("operación de Negocio general", () => {
     });
     expect(legacy.status).toBe(201);
     expect(legacy.body.sale.saleDeliveryStatus).toBeNull();
+    mocks.sale.findUnique.mockResolvedValue({ saleNumber: "optics-nro", saleCancelledAt: null });
     const payment = await request(app).post("/payments").set("X-Test-Business", "optics").send({
       saleId: "optics-sale",
       paymentId: "optics-payment",

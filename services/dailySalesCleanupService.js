@@ -26,7 +26,11 @@ export async function cleanupDailySalesDuplicates(prisma, { dryRun = false } = {
     for (const [day, closures] of byDay) {
         const hasSales = await businessDateHasSales(prisma, day);
 
-        if (!hasSales) {
+        const hasSaleAdjustments = closures.some(
+            (closure) => closure.dailySalesCancelledCount > 0 || closure.dailySalesTotalRefunds > 0,
+        );
+
+        if (!hasSales && !hasSaleAdjustments) {
             for (const closure of closures) {
                 removedNoSales.push({
                     dailySalesId: closure.dailySalesId,
@@ -65,7 +69,7 @@ export async function cleanupDailySalesDuplicates(prisma, { dryRun = false } = {
             duplicatesRemoved: duplicates.length,
         });
 
-        if (!dryRun) {
+        if (!dryRun && keeper.dailySalesTotalRefunds == null) {
             const payload = await buildDailyClosurePayload(
                 day,
                 keeper.createdByUserId,
@@ -78,6 +82,9 @@ export async function cleanupDailySalesDuplicates(prisma, { dryRun = false } = {
                     dailySalesNumberOfSales: payload.dailySalesNumberOfSales,
                     dailySalesTotalSales: payload.dailySalesTotalSales,
                     dailySalesTotalIncome: payload.dailySalesTotalIncome,
+                    dailySalesTotalRefunds: payload.dailySalesTotalRefunds,
+                    dailySalesCancelledCount: payload.dailySalesCancelledCount,
+                    dailySalesCancelledTotal: payload.dailySalesCancelledTotal,
                     dailySalesDetailIncome: payload.dailySalesDetailIncome,
                 },
             });

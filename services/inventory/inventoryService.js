@@ -10,7 +10,7 @@ export class InsufficientStockError extends Error {
 /**
  * Aplica un movimiento de inventario dentro de una transacción Prisma (TenantDB).
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
- * @param {{ productId: string, movementType: string, quantityDelta: number, referenceType?: string, referenceId?: string | null, referenceLabel?: string | null, reason?: string | null, notes?: string | null, createdByUserId: string, allowNegativeOverride?: boolean, unitCost?: number | null }} movement
+ * @param {{ productId: string, movementType: string, quantityDelta: number, referenceType?: string, referenceId?: string | null, referenceLabel?: string | null, reason?: string | null, notes?: string | null, createdByUserId: string, allowNegativeOverride?: boolean, unitCost?: number | null, occurredAt?: Date | null }} movement
  */
 export async function applyInventoryMovement(tx, {
     productId,
@@ -24,6 +24,7 @@ export async function applyInventoryMovement(tx, {
     createdByUserId,
     allowNegativeOverride = false,
     unitCost = null,
+    occurredAt = null,
 }) {
     const delta = Number(quantityDelta);
     if (!Number.isFinite(delta) || delta === 0) {
@@ -45,7 +46,7 @@ export async function applyInventoryMovement(tx, {
         throw new Error(`Product not found: ${productId}`);
     }
 
-    if (product.productStatus !== "ACTIVE") {
+    if (product.productStatus !== "ACTIVE" && !(movementType === "ANULACION_VENTA" && product.productStatus === "INACTIVE")) {
         throw new Error(`Product is not active: ${product.productName}`);
     }
 
@@ -74,12 +75,12 @@ export async function applyInventoryMovement(tx, {
 
     const stockUpdate = {
         quantityOnHand: stockAfter,
-        lastMovementAt: new Date(),
+        lastMovementAt: occurredAt ?? new Date(),
         version: { increment: 1 },
     };
 
     const parsedUnitCost = Number(unitCost);
-    if (delta > 0 && Number.isFinite(parsedUnitCost) && parsedUnitCost >= 0) {
+    if (delta > 0 && unitCost != null && Number.isFinite(parsedUnitCost) && parsedUnitCost >= 0) {
         const oldAvg = stock.averageUnitCost || 0;
         stockUpdate.averageUnitCost =
             stockBefore <= 0
@@ -106,6 +107,7 @@ export async function applyInventoryMovement(tx, {
             reason,
             notes,
             createdByUserId,
+            ...(occurredAt ? { createdAt: occurredAt } : {}),
         },
     });
 

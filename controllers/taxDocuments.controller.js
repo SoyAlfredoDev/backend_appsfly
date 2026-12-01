@@ -43,6 +43,9 @@ function handleError(res, error, scope) {
         });
     }
 
+    if (error?.code === "P2034") {
+        return res.status(409).json({ message: "La venta cambió. Recarga e intenta nuevamente.", code: "SALE_CHANGED" });
+    }
     console.error(`(${scope}):`, error);
     return res.status(500).json({ error: "Error interno de facturación electrónica." });
 }

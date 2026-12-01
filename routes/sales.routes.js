@@ -44,7 +44,15 @@ import {
     requireGeneralBusiness,
 } from "../services/sales/generalSalesHttp.js";
 
+import { previewSaleCancellationController, saleCancellationMutation } from "../services/sales/saleCancellationHttp.js";
+import { cancelSale, recordSaleRefund } from "../services/sales/saleCancellationService.js";
+
 const router = Router();
+const saleAdmin = [authRequired, dbSelectorMiddleware, requireTenantAdmin];
+
+router.get("/sales/:id/cancellation", ...saleAdmin, previewSaleCancellationController);
+router.post("/sales/:id/cancellation", ...saleAdmin, saleCancellationMutation(cancelSale));
+router.post("/sales/:id/refunds", ...saleAdmin, saleCancellationMutation(recordSaleRefund));
 
 /* ----------------------------
    SALES ROUTES (ordered)

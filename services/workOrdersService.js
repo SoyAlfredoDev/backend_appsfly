@@ -1,3 +1,4 @@
+import { assertSaleActive } from "./sales/saleCancellationService.js";
 export const WORK_ORDER_STATUSES = [
     "CREATED",
     "PENDING_SHIPMENT",
@@ -155,26 +156,28 @@ export const syncSaleDeliveryFromWorkOrders = async (saleId, prisma, { delivered
     });
 };
 
-export const createWorkOrder = async (data, prisma) => {
-    const wo = await prisma.workOrder.create({
+export const createWorkOrder = (data, prisma) => prisma.$transaction(async (tx) => {
+    const sale = await tx.sale.findUnique({ where: { saleId: data.saleId }, select: { saleCancelledAt: true } });
+    assertSaleActive(sale);
+    const wo = await tx.workOrder.create({
         data,
         include: workOrderInclude,
     });
     if (data.saleId) {
-        await syncSaleDeliveryFromWorkOrders(data.saleId, prisma, {
+        await syncSaleDeliveryFromWorkOrders(data.saleId, tx, {
             deliveredByUserId: data.createdByUserId,
         });
     }
     return wo;
-};
+}, { isolationLevel: "Serializable" });
 
 /**
  * Genera una OT por cada línea PRODUCT seleccionada (o por las marcadas productRequiresLabWork).
  */
 export const generateWorkOrdersFromSale = async (
     { saleId, saleDetailIds, prescriptionId, laboratoryId, createdByUserId, notes },
-    prisma,
-) => {
+    tenantPrisma,
+) => tenantPrisma.$transaction(async (prisma) => {
     const sale = await prisma.sale.findUnique({
         where: { saleId },
         include: {
@@ -192,11 +195,7 @@ export const generateWorkOrdersFromSale = async (
         },
     });
 
-    if (!sale) {
-        const error = new Error("Venta no encontrada.");
-        error.statusCode = 404;
-        throw error;
-    }
+    assertSaleActive(sale);
 
     let details = sale.SaleDetail.filter((d) => d.saleDetailType === "PRODUCT");
 
@@ -277,7 +276,7 @@ export const generateWorkOrdersFromSale = async (
     });
 
     return created;
-};
+}, { isolationLevel: "Serializable" });
 
 export const updateWorkOrder = async (workOrderId, body, prisma) => {
     const existing = await getWorkOrderById(workOrderId, prisma);
@@ -332,7 +331,9 @@ export const assertTransition = (from, to) => {
     }
 };
 
-export const updateWorkOrderStatus = async (workOrderId, nextStatus, prisma, { userId } = {}) => {
+export const updateWorkOrderStatus = async (
+    workOrderId, nextStatus, tenantPrisma, { userId } = {},
+) => tenantPrisma.$transaction(async (prisma) => {
     const existing = await getWorkOrderById(workOrderId, prisma);
     if (!existing) {
         const error = new Error("Orden de trabajo no encontrada.");
@@ -383,7 +384,7 @@ export const updateWorkOrderStatus = async (workOrderId, nextStatus, prisma, { u
     }
 
     return updated;
-};
+}, { isolationLevel: "Serializable" });
 
 export const receiveWorkOrder = async (workOrderId, prisma) => {
     return updateWorkOrderStatus(workOrderId, "RECEIVED", prisma);
@@ -414,7 +415,7 @@ export const refreshLabDispatchStatus = async (labDispatchId, prisma) => {
     });
 };
 
-export const deleteWorkOrder = async (workOrderId, prisma) => {
+export const deleteWorkOrder = async (workOrderId, tenantPrisma) => tenantPrisma.$transaction(async (prisma) => {
     const existing = await getWorkOrderById(workOrderId, prisma);
     if (!existing) {
         const error = new Error("Orden de trabajo no encontrada.");
@@ -440,7 +441,7 @@ export const deleteWorkOrder = async (workOrderId, prisma) => {
         await syncSaleDeliveryFromWorkOrders(saleId, prisma);
     }
     return deleted;
-};
+}, { isolationLevel: "Serializable" });
 
 /** Bloqueo de entrega de venta: si hay OT, todas deben estar DELIVERED. */
 export const assertSaleWorkOrdersAllowDelivery = async (saleId, prisma) => {

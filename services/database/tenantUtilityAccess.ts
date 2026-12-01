@@ -1,6 +1,14 @@
 const MODEL_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 const COLUMN_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const BLOCKED_MODELS = new Set(["user", "taxdocument", "taxdocumentauditlog"]);
+const FINANCIAL_MODELS = new Set([
+  "sale",
+  "saledetail",
+  "payment",
+  "transactions",
+  "inventorymovement",
+  "dailysales",
+]);
 const RESERVED_MODELS = new Set(["constructor", "prototype", "tostring", "valueof"]);
 const SENSITIVE_FIELD = /password|secret|token|connection|credential/i;
 
@@ -21,6 +29,16 @@ export function assertUtilityModel(tableName: string): void {
     throw new UtilityAccessError(
       "UTILITY_MODEL_FORBIDDEN",
       "Ese recurso no se puede consultar así.",
+    );
+  }
+}
+
+export function assertUtilityDelete(tableName: string): void {
+  assertUtilityModel(tableName);
+  if (FINANCIAL_MODELS.has(tableName.trim().toLowerCase())) {
+    throw new UtilityAccessError(
+      "UTILITY_MODEL_FORBIDDEN",
+      "Este registro requiere una operación específica para conservar su historial.",
     );
   }
 }

@@ -1,12 +1,15 @@
 import { randomUUID } from 'crypto';
 import { getDailySaleByDateService } from './dailySalesService.js';
 import { businessDayBoundsUtc, DEFAULT_BUSINESS_TIMEZONE } from '../libs/businessTimezone.js';
+import { closedSaleAmounts, closedSalesWhere } from './financial/closedSales.js';
 import { parseClosureDay, resolveClosureCashCount } from './financial/dailyClosure.js';
 import {
     CASH_PAYMENT_METHOD,
     closureSnapshot,
     CashBookError,
     sumCashBalance,
+    parseStoredAmount,
+    TRANSACTION_TYPES,
 } from './financial/cashBook.js';
 
 function sumPaymentsByMethod(payments, method) {
@@ -24,31 +27,55 @@ export async function buildDailyClosurePayload(
 ) {
     const { start, endExclusive } = businessDayBoundsUtc(dailySalesDay, timeZone);
     const createdAt = { gte: start, lt: endExclusive };
-    const [salesCount, payments, detailTotals] = await Promise.all([
-        prisma.sale.count({ where: { createdAt } }),
+    const [sales, payments, cancellations, refunds] = await Promise.all([
+        prisma.sale.findMany({
+            where: closedSalesWhere(start, endExclusive),
+            select: {
+                SaleDetail: { select: { saleDetailTotal: true } },
+                Payment: {
+                    where: { createdAt: { lt: endExclusive } },
+                    select: { paymentAmount: true },
+                },
+            },
+        }),
         prisma.payment.findMany({
             where: { createdAt },
             select: { paymentMethod: true, paymentAmount: true },
         }),
-        prisma.saleDetail.aggregate({
-            where: { sale: { createdAt } },
-            _sum: { saleDetailTotal: true },
+        prisma.sale.aggregate({
+            where: { saleCancelledAt: createdAt },
+            _count: true,
+            _sum: { saleTotal: true },
+        }),
+        prisma.transactions.findMany({
+            where: { createdAt, transactionType: TRANSACTION_TYPES.SALE_REFUND },
+            select: { transactionNewValue: true },
         }),
     ]);
-    const totalSales = detailTotals._sum.saleDetailTotal ?? 0;
+    let totalSales = 0;
+    let pendingSalesBalance = 0;
+    for (const sale of sales) {
+        const { total, pending } = closedSaleAmounts(sale);
+        totalSales += total;
+        pendingSalesBalance += pending;
+    }
     const totalIncome = payments.reduce((total, payment) => total + payment.paymentAmount, 0);
 
     return {
         dailySalesId,
         dailySalesDay,
-        dailySalesNumberOfSales: salesCount,
+        dailySalesNumberOfSales: sales.length,
         dailySalesTotalSales: totalSales,
         dailySalesTotalIncome: totalIncome,
+        dailySalesTotalRefunds: refunds.reduce((sum, row) => sum + parseStoredAmount(row.transactionNewValue).amount, 0),
+        dailySalesCancelledCount: cancellations._count,
+        dailySalesCancelledTotal: cancellations._sum.saleTotal ?? 0,
         dailySalesDetailIncome: {
             0: sumPaymentsByMethod(payments, 0),
             1: sumPaymentsByMethod(payments, 1),
             2: sumPaymentsByMethod(payments, 2),
             3: sumPaymentsByMethod(payments, 3),
+            pendingSalesBalance,
         },
         createdByUserId,
     };
@@ -78,22 +105,27 @@ export async function createDailyClosureForDate({
     const day = parseClosureDay(dailySalesDay, timeZone);
     const counted = resolveClosureCashCount(day, timeZone, countedCash, withoutCashCount);
 
-    return prisma.$transaction(async (tx) => {
-        const duplicate = () => new CashBookError(400, 'DUPLICATE_DATE', `Ya existe un cierre para ${day}.`);
-        if (await getDailySaleByDateService(day, tx)) throw duplicate();
-
-        const data = await buildDailyClosurePayload(day, createdByUserId, tx, dailySalesId, timeZone);
-        if (data.dailySalesNumberOfSales === 0) {
-            throw new CashBookError(400, 'NO_SALES', `No hay ventas registradas para ${day}. No se puede generar cierre.`);
-        }
-
-        const expected = await expectedCashForDay(tx, day, timeZone);
-        const record = { ...data, ...closureSnapshot(expected, counted) };
-        const { count } = await tx.dailySales.createMany({ data: [record], skipDuplicates: true });
-        if (!count) {
+    const duplicate = () => new CashBookError(400, 'DUPLICATE_DATE', `Ya existe un cierre para ${day}.`);
+    try {
+        return await prisma.$transaction(async (tx) => {
             if (await getDailySaleByDateService(day, tx)) throw duplicate();
-            throw new CashBookError(409, 'CLOSURE_ID_CONFLICT', 'Ya existe un cierre con ese identificador.');
-        }
-        return tx.dailySales.findUniqueOrThrow({ where: { dailySalesId: record.dailySalesId } });
-    });
+
+            const data = await buildDailyClosurePayload(day, createdByUserId, tx, dailySalesId, timeZone);
+            if (!data.dailySalesNumberOfSales && !data.dailySalesCancelledCount && !data.dailySalesTotalRefunds) {
+                throw new CashBookError(400, 'NO_SALES', `No hay actividad de ventas registrada para ${day}. No se puede generar cierre.`);
+            }
+
+            const expected = await expectedCashForDay(tx, day, timeZone);
+            const record = { ...data, ...closureSnapshot(expected, counted) };
+            const { count } = await tx.dailySales.createMany({ data: [record], skipDuplicates: true });
+            if (!count) {
+                if (await getDailySaleByDateService(day, tx)) throw duplicate();
+                throw new CashBookError(409, 'CLOSURE_ID_CONFLICT', 'Ya existe un cierre con ese identificador.');
+            }
+            return tx.dailySales.findUniqueOrThrow({ where: { dailySalesId: record.dailySalesId } });
+        }, { isolationLevel: "Serializable" });
+    } catch (error) {
+        if (error.code === "P2034" && await getDailySaleByDateService(day, prisma)) throw duplicate();
+        throw error;
+    }
 }

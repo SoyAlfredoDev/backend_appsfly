@@ -132,7 +132,7 @@ export const getTransactionsSummary = async (
         }),
         prisma.transactions.findMany({
             where: {
-                transactionType: TRANSACTION_TYPES.PAYMENT,
+                transactionType: { in: [TRANSACTION_TYPES.PAYMENT, TRANSACTION_TYPES.SALE_REFUND] },
                 createdAt: { gte: dayStart, lt: dayEnd },
             },
             select: { transactionNewValue: true },
@@ -151,7 +151,7 @@ export const getTransactionsSummary = async (
     let collectedToday = 0;
     for (const row of todayPayments) {
         const { amount, direction } = parseStoredAmount(row.transactionNewValue);
-        if (direction === "IN") collectedToday += amount;
+        collectedToday += direction === "IN" ? amount : -amount;
     }
 
     return {
@@ -167,6 +167,7 @@ export const getTransactionsSummary = async (
 
 const CASH_ORIGIN = {
     PAYMENT: "Cobro de venta",
+    SALE_REFUND: "Devolución de venta",
     EXPENSE: "Gasto",
     PURCHASE: "Compra de contado",
     PURCHASE_CANCEL: "Anulación de compra",
@@ -191,13 +192,27 @@ export async function getCashAvailableDetail(prisma) {
             select: { transactionMethod: true, transactionNewValue: true },
         }),
     ]);
+    const storedSaleId = (row) => row.transactionNewValue?.saleId ?? null;
+    const legacyRefundIds = rows
+        .filter((row) =>
+            row.transactionType === TRANSACTION_TYPES.SALE_REFUND &&
+            row.transactionTable === "Payment" && row.transactionRecordId && !storedSaleId(row),
+        )
+        .map((row) => row.transactionRecordId);
+    const legacyPayments = legacyRefundIds.length
+        ? await prisma.payment.findMany({
+            where: { paymentId: { in: legacyRefundIds } },
+            select: { paymentId: true, saleId: true },
+        })
+        : [];
+    const saleByPayment = new Map(legacyPayments.map(({ paymentId, saleId }) => [paymentId, saleId]));
     const totals = splitCashTotals(totalRows);
     const mapRow = (row) => {
         const parsed = parseStoredAmount(row.transactionNewValue);
-        const saleId =
-            row.transactionNewValue && typeof row.transactionNewValue === "object"
-                ? row.transactionNewValue.saleId ?? null
-                : null;
+        const saleId = storedSaleId(row) ??
+            (row.transactionType === TRANSACTION_TYPES.SALE_REFUND
+                ? saleByPayment.get(row.transactionRecordId) ?? null
+                : null);
         return {
             id: row.transactionId,
             date: row.createdAt,

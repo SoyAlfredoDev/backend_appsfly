@@ -35,6 +35,12 @@ export const createSaleDetailController = async (req, res) => {
         });
 
     } catch (error) {
+        if (error.statusCode || error.code === "P2034") {
+            return res.status(error.statusCode ?? 409).json({
+                message: error.statusCode ? error.message : "La venta cambió. Recarga e intenta nuevamente.",
+                code: error.statusCode ? error.code : "SALE_CHANGED",
+            });
+        }
         console.error(error);
         if (error instanceof InsufficientStockError || error.code === "INSUFFICIENT_STOCK") {
             return res.status(409).json({

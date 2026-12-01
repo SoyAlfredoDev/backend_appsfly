@@ -33,6 +33,7 @@ model User {
     Category       Category[]
     Sale           Sale[]         @relation("SaleCreatedBy")
     salesDelivered Sale[]         @relation("SaleDeliveredBy")
+    salesCancelled Sale[]         @relation("SaleCancelledBy")
     Payment        Payment[]
     SaleDetail     SaleDetail[]
     Purchase              Purchase[] @relation("PurchaseCreatedBy")
@@ -309,6 +310,14 @@ model Sale {
     saleDeliveredAt        DateTime?
     saleDeliveredByUserId  String?
     deliveredBy            User?    @relation("SaleDeliveredBy", fields: [saleDeliveredByUserId], references: [userId])
+    saleCancelledAt        DateTime?
+    saleCancelledByUserId  String?
+    saleCancellationReason String?
+    saleCreditNoteFolio    Int?
+    cancelledBy            User?    @relation("SaleCancelledBy", fields: [saleCancelledByUserId], references: [userId], onDelete: Restrict)
+
+    @@unique([saleCreditNoteFolio])
+    @@index([saleCancelledAt])
 }
 
 model SaleDetail {
@@ -362,6 +371,9 @@ model DailySales {
     dailySalesNumberOfSales Int?
     dailySalesTotalIncome   Int?
     dailySalesDetailIncome  Json?
+    dailySalesTotalRefunds  Int?
+    dailySalesCancelledCount Int?
+    dailySalesCancelledTotal Int?
     /** Efectivo que el libro espera en el cajón al cierre de ese día. */
     dailySalesExpectedCash  Int?
     /** Efectivo contado por quien cierra. Null si el arqueo quedó pendiente. */

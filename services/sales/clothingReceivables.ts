@@ -43,6 +43,7 @@ export async function listClothingReceivables(prisma: PrismaClient, page: number
       JOIN "Customer" customer ON customer."customerId" = sale."saleCustomerId"
       JOIN details ON details."saleId" = sale."saleId"
       LEFT JOIN payments ON payments."saleId" = sale."saleId"
+      WHERE sale."saleCancelledAt" IS NULL
     ), pending AS (
       SELECT *, SUM("salePendingAmount") OVER (PARTITION BY "saleCustomerId") AS "customerPendingAmount"
       FROM sales WHERE "salePendingAmount" > 0

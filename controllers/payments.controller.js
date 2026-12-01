@@ -18,6 +18,12 @@ export const createPaymentController = async (req, res) => {
             payment
         });
     } catch (error) {
+        if (error.statusCode || error.code === "P2034") {
+            return res.status(error.statusCode ?? 409).json({
+                message: error.statusCode ? error.message : "La venta cambió. Recarga e intenta nuevamente.",
+                code: error.statusCode ? error.code : "SALE_CHANGED",
+            });
+        }
         console.error("(payment.controller.js): Error creating payment:", error);
         res.status(500).json({ message: "Internal server error" });
     }

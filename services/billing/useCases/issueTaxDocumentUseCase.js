@@ -101,6 +101,10 @@ export async function issueTaxDocumentUseCase({
         throw new TaxBillingError("SALE_NOT_FOUND", "Venta no encontrada.", 404);
     }
 
+    if (sale.saleCancelledAt) {
+        throw new TaxBillingError("SALE_CANCELLED", "La venta está anulada.", 409);
+    }
+
     if (!taxAccount?.isEnabled) {
         throw new TaxBillingError(
             "TAX_NOT_ENABLED",
@@ -129,20 +133,32 @@ export async function issueTaxDocumentUseCase({
     const provider = createTaxProvider({ business, taxAccount });
 
     const taxDocumentId = taxDocumentRepo.newId();
-    let persisted = await taxDocumentRepo.create({
-        taxDocumentId,
-        saleId,
-        documentType,
-        provider: provider.name,
-        folio,
-        status: TaxDocumentStatus.PENDING,
-        netAmount: taxSummary.netAmount,
-        taxAmount: taxSummary.taxAmount,
-        totalAmount: taxSummary.totalAmount,
-        receiverRut: receiver?.rut ? normalizeRut(receiver.rut) : null,
-        receiverName: receiver?.businessName || receiver?.name || null,
-        receiverEmail: receiver?.email ?? null,
-    });
+    let persisted = await prisma.$transaction(async (tx) => {
+        const currentSale = await tx.sale.findUnique({ where: { saleId } });
+        if (!currentSale || currentSale.saleCancelledAt) {
+            throw new TaxBillingError("SALE_CANCELLED", "La venta está anulada.", 409);
+        }
+        const inFlight = await tx.taxDocument.findFirst({
+            where: { saleId, status: { in: ["PENDING", "SENT", "ACCEPTED"] } },
+        });
+        if (inFlight) {
+            throw new TaxBillingError("TAX_DOCUMENT_EXISTS", "Esta venta ya tiene un documento tributario activo.", 409);
+        }
+        return createTaxDocumentRepository(tx).create({
+            taxDocumentId,
+            saleId,
+            documentType,
+            provider: provider.name,
+            folio,
+            status: TaxDocumentStatus.PENDING,
+            netAmount: taxSummary.netAmount,
+            taxAmount: taxSummary.taxAmount,
+            totalAmount: taxSummary.totalAmount,
+            receiverRut: receiver?.rut ? normalizeRut(receiver.rut) : null,
+            receiverName: receiver?.businessName || receiver?.name || null,
+            receiverEmail: receiver?.email ?? null,
+        });
+    }, { isolationLevel: "Serializable" });
 
     await auditRepo.log({
         taxDocumentId,

@@ -5,6 +5,7 @@ import {
 } from "../services/utilsService.js";
 import {
     assertUtilityColumn,
+    assertUtilityDelete,
     assertUtilityModel,
     toPublicRecord,
     UtilityAccessError,
@@ -54,7 +55,7 @@ export const getCountDataTableController = async (req, res) => {
 export const deleteByTableAndIdController = async (req, res) => {
     try {
         const { tableName, id } = req.params;
-        assertUtilityModel(tableName);
+        assertUtilityDelete(tableName);
         const deletedRecord = await deleteByTableAndIdService(tableName, id, req.prisma);
         if (!deletedRecord) {
             return res.status(404).json({ error: "Record not found" });
