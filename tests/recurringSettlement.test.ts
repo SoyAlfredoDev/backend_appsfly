@@ -139,6 +139,27 @@ describe("authorization and atomic settlement", () => {
     expect(db.subscription.update).not.toHaveBeenCalled();
     expect(db.subscriptionPayment.create).not.toHaveBeenCalled();
   });
+  it("uses the existing approved receipt when the same invoice is reported with another attempt id", async () => {
+    db.subscriptionPayment.findUniqueOrThrow.mockResolvedValue({
+      ...origin(),
+      subscriptionId: "s",
+    });
+    const receipt = { ...origin(), subscriptionId: "s", status: "APPROVED", mpPaymentId: "first" };
+    db.subscriptionPayment.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(receipt);
+    expect(await settleRecurringCharge(charge())).toMatchObject({
+      payment: receipt,
+      duplicate: true,
+    });
+    expect(db.subscriptionPayment.findFirst).toHaveBeenLastCalledWith({
+      where: {
+        subscriptionId: "s",
+        status: "APPROVED",
+        metadata: { path: ["authorizedPaymentId"], equals: "invoice" },
+      },
+    });
+    expect(db.subscription.update).not.toHaveBeenCalled();
+    expect(db.subscriptionPayment.create).not.toHaveBeenCalled();
+  });
   it("rejects foreign and wrong-amount charges before writes", async () => {
     db.subscriptionPayment.findUniqueOrThrow.mockResolvedValue({
       ...origin(),

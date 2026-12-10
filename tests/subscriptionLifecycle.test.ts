@@ -73,6 +73,20 @@ describe("subscription billing scenarios", () => {
       ),
     ).toThrow(/renovación automática/);
   });
+  it.each(["ACTIVE", "EXPIRED", "PENDIENT"])(
+    "blocks checkout while collection can still retry for a %s subscription",
+    (subscriptionStatus) => {
+      const existing = {
+        subscriptionPlanId: "P005",
+        subscriptionStatus,
+        subscriptionEndDate: new Date("2026-10-13T15:00:00Z"),
+        mpPreapprovalId: "retrying-mandate",
+        autoRenewEnabled: true,
+      };
+      expect(() => checkoutStartDate([existing], now)).toThrow(/reintentar el cobro/);
+      expect(checkoutStartDate([{ ...existing, autoRenewEnabled: false }], now)).toBeNull();
+    },
+  );
   it.each([
     ["2027-01-31T15:00:00Z", 1, "2027-02-28T15:00:00Z"],
     ["2028-01-31T15:00:00Z", 1, "2028-02-29T15:00:00Z"],

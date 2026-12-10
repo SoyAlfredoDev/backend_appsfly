@@ -40,17 +40,12 @@ export function assertDeferredStart(agreed: string | null, actual: string | unde
 }
 
 export function checkoutStartDate(periods: AccessPeriod[], now = new Date()): Date | null {
-  const active = periods.filter(
-    (p) =>
-      ["ACTIVE", "CANCELLED"].includes(p.subscriptionStatus) &&
-      new Date(p.subscriptionEndDate) > now,
-  );
   if (
-    active.some((p) => p.subscriptionPlanId !== "P001" && p.mpPreapprovalId && p.autoRenewEnabled)
+    periods.some((p) => p.subscriptionPlanId !== "P001" && p.mpPreapprovalId && p.autoRenewEnabled)
   ) {
     throw Object.assign(
       new Error(
-        "El negocio ya tiene una renovación automática. Gestiona la suscripción existente antes de contratar otra.",
+        "El negocio ya tiene una renovación automática. Si hubo un rechazo, Mercado Pago puede reintentar el cobro de la suscripción existente.",
       ),
       {
         code: "RECURRING_SUBSCRIPTION_EXISTS",
@@ -58,6 +53,11 @@ export function checkoutStartDate(periods: AccessPeriod[], now = new Date()): Da
       },
     );
   }
+  const active = periods.filter(
+    (p) =>
+      ["ACTIVE", "CANCELLED"].includes(p.subscriptionStatus) &&
+      new Date(p.subscriptionEndDate) > now,
+  );
   const end = active.reduce(
     (latest, p) => Math.max(latest, new Date(p.subscriptionEndDate).getTime()),
     0,

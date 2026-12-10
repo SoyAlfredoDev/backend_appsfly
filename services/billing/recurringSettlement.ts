@@ -140,6 +140,14 @@ export async function settleRecurringCharge(charge: VerifiedCharge) {
         throw new Error("PAYMENT_ALREADY_ASSIGNED");
       return { subscription, payment: existing, duplicate: true };
     }
+    const settledInvoice = await tx.subscriptionPayment.findFirst({
+      where: {
+        subscriptionId: subscription.subscriptionId,
+        status: "APPROVED",
+        metadata: { path: ["authorizedPaymentId"], equals: charge.invoiceId },
+      },
+    });
+    if (settledInvoice) return { subscription, payment: settledInvoice, duplicate: true };
     const originMeta = jsonObject(origin.metadata);
     const firstChargeAt =
       typeof originMeta.firstChargeAt === "string" ? new Date(originMeta.firstChargeAt) : null;

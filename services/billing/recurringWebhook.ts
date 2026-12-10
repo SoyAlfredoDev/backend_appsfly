@@ -5,6 +5,7 @@ import {
   getMercadoPagoAuthorizedPayment,
   getMercadoPagoPayment,
   getMercadoPagoPreapproval,
+  searchMercadoPagoAuthorizedPaymentsByPreapproval,
 } from "../mercadopago/mpApiClient.js";
 import {
   jsonObject,
@@ -63,12 +64,37 @@ export async function processRecurringAuthorization(id: string) {
   return { processed: true, reason: "MANDATE_STATUS_UPDATED" };
 }
 
-export async function processRecurringInvoice(id: string) {
+type InvoicePayment = { preapprovalId: string; paymentId: string };
+
+/** The payment notification can arrive independently of the invoice notification. */
+export async function processRecurringPaymentNotification({
+  preapprovalId,
+  paymentId,
+}: InvoicePayment) {
+  const invoices: {
+    id: number | string;
+    payment?: { id?: number | string };
+    payment_id?: number | string;
+  }[] = await searchMercadoPagoAuthorizedPaymentsByPreapproval(preapprovalId);
+  const invoice = invoices.find(
+    (item) => String(item.payment?.id || item.payment_id) === paymentId,
+  );
+  if (!invoice?.id) return { processed: true, reason: "AWAITING_RECURRING_INVOICE" };
+  return processRecurringInvoice(String(invoice.id), { preapprovalId, paymentId });
+}
+
+export async function processRecurringInvoice(id: string, expectedPayment?: InvoicePayment) {
   const invoice = await getMercadoPagoAuthorizedPayment(id);
   const preapprovalId = String(invoice.preapproval_id || "");
   const paymentId = invoice.payment?.id || invoice.payment_id;
   if (!preapprovalId || !paymentId)
     return { processed: true, reason: "SUBSCRIPTION_PAYMENT_PENDING" };
+  if (
+    expectedPayment &&
+    (preapprovalId !== expectedPayment.preapprovalId ||
+      String(paymentId) !== expectedPayment.paymentId)
+  )
+    return { processed: true, reason: "AWAITING_RECURRING_INVOICE" };
   // Invoice processed/authorized is not payment approved. Fetch the actual payment.
   const charge = await getMercadoPagoPayment(String(paymentId));
   if (String(charge.id) !== String(paymentId)) throw new Error("PAYMENT_ID_MISMATCH");

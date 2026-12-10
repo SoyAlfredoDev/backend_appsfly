@@ -61,27 +61,18 @@ export function describeSubscriptionBilling(input: {
     ? ` Estado en Mercado Pago: ${subscription.mpPreapprovalStatus}.`
     : "";
 
-  if (subscription.mpPreapprovalId && !checkoutUrl) {
+  if (
+    subscription.mpPreapprovalId &&
+    !["cancelled", "canceled", "paused"].includes(
+      subscription.mpPreapprovalStatus?.toLowerCase() ?? "",
+    )
+  ) {
     return {
       channel: "PREAPPROVAL",
       needsLink: false,
       checkoutUrl: null,
       label: "Cobro recurrente de Mercado Pago",
-      detail: `El cobro sale de una suscripción recurrente autorizada, no de un link.${preapprovalStatus}`,
-    };
-  }
-
-  if (subscription.mpPreapprovalId && checkoutUrl) {
-    return {
-      channel: "PREAPPROVAL",
-      needsLink: !paidByLink,
-      checkoutUrl,
-      label: paidByLink
-        ? "Link registrado, con cobro recurrente anterior"
-        : "Hay que enviar el link",
-      detail: paidByLink
-        ? `Este plan tiene un pago de link registrado. También queda una suscripción recurrente anterior.${preapprovalStatus}`
-        : `Mercado Pago todavía tiene un cobro recurrente autorizado.${preapprovalStatus} El plan actual se cobra con link y hay que enviarlo.`,
+      detail: `Gestiona el cobro desde la suscripción existente. Si un cobro falla, Mercado Pago puede reintentarlo.${preapprovalStatus}`,
     };
   }
 

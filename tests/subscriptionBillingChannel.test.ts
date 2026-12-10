@@ -10,7 +10,6 @@ const past = "2026-01-01T00:00:00.000Z";
 describe("admin subscription billing channel", () => {
   beforeEach(() => vi.setSystemTime(new Date("2026-11-30T00:00:00Z")));
   afterEach(() => vi.useRealTimers());
-
   it("asks for a plan when the business has no subscription", () => {
     const view = describeSubscriptionBilling({
       subscription: null,
@@ -89,20 +88,20 @@ describe("admin subscription billing channel", () => {
     expect(view.checkoutUrl).toBeNull();
   });
 
-  it("asks for the new link when a recurring customer moves to Pro", () => {
+  it("does not suggest a generic link while the existing mandate may retry", () => {
     const view = describeSubscriptionBilling({
       subscription: {
         subscriptionPlanId: "P006",
         subscriptionPaymentMethod: "MERCADO_PAGO",
         mpPreapprovalId: "pre-1",
         mpPreapprovalStatus: "authorized",
-        subscriptionStatus: "ACTIVE",
-        subscriptionEndDate: future,
+        subscriptionStatus: "EXPIRED",
+        subscriptionEndDate: past,
       },
       linkPaymentPlanIds: [],
     });
-    expect(view.needsLink).toBe(true);
-    expect(view.checkoutUrl).toBe("https://mpago.la/2Zet5b1");
+    expect(view.needsLink).toBe(false);
+    expect(view.checkoutUrl).toBeNull();
   });
 
   it("lets an admin assign the trial and the plans on sale", () => {

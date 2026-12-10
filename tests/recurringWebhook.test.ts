@@ -3,6 +3,9 @@ const m = vi.hoisted(() => ({
   invoice: vi.fn(),
   payment: vi.fn(),
   remote: vi.fn(),
+  search: vi.fn(),
+  findOrigin: vi.fn(),
+  legacyPayment: vi.fn(),
   find: vi.fn(),
   update: vi.fn(),
   upsert: vi.fn(),
@@ -18,13 +21,17 @@ vi.mock("../dbGeneral.js", () => ({
   generalPrisma: {
     $transaction: m.transaction,
     subscription: { findUnique: m.find, update: m.update },
-    subscriptionPayment: { upsert: m.upsert },
+    subscriptionPayment: { upsert: m.upsert, findUnique: m.findOrigin },
   },
 }));
 vi.mock("../services/mercadopago/mpApiClient.js", () => ({
   getMercadoPagoAuthorizedPayment: m.invoice,
   getMercadoPagoPayment: m.payment,
   getMercadoPagoPreapproval: m.remote,
+  searchMercadoPagoAuthorizedPaymentsByPreapproval: m.search,
+}));
+vi.mock("../services/subscriptionPaymentService.js", () => ({
+  finalizeMercadoPagoPayment: m.legacyPayment,
 }));
 vi.mock("../services/billing/recurringSettlement.js", () => ({
   registerRecurringAuthorization: m.register,
@@ -36,6 +43,7 @@ import {
   processRecurringInvoice,
   processRecurringAuthorization,
 } from "../services/billing/recurringWebhook.js";
+import { processMercadoPagoWebhookNotification } from "../services/mercadopago/mpWebhookProcessor.js";
 beforeEach(() => {
   vi.resetAllMocks();
   m.transaction.mockImplementation((fn) =>
@@ -76,6 +84,11 @@ beforeEach(() => {
     payment: { subscriptionPaymentId: "receipt", metadata: {} },
   });
   m.notice.mockResolvedValue(undefined);
+  m.findOrigin.mockResolvedValue({
+    metadata: { mpPreapprovalId: "mp" },
+    amount: 29738,
+    currency: "CLP",
+  });
 });
 describe("recurring invoice scenarios", () => {
   it("a cancellation webhook preserves a concurrently paid period", async () => {
@@ -136,6 +149,63 @@ describe("recurring invoice scenarios", () => {
     m.payment.mockResolvedValue({ id: "p", status: "refunded", external_reference: "origin" });
     await processRecurringInvoice("i");
     expect(m.update).not.toHaveBeenCalled();
+    expect(m.settle).not.toHaveBeenCalled();
+  });
+  it("settles the approved retry even if only the payment notification arrives", async () => {
+    m.payment.mockResolvedValueOnce({
+      id: "first-attempt",
+      status: "rejected",
+      external_reference: "origin",
+      transaction_amount: 29738,
+      currency_id: "CLP",
+    });
+    m.invoice.mockResolvedValueOnce({
+      preapproval_id: "mp",
+      payment: { id: "first-attempt" },
+      external_reference: "origin",
+      debit_date: "2026-12-14T15:00:00Z",
+    });
+    expect((await processRecurringInvoice("i")).reason).toBe("RECURRING_PAYMENT_FAILED");
+    m.search.mockResolvedValue([
+      { id: "different-invoice", payment: { id: "other" } },
+      {
+        id: "i",
+        payment: { id: "p" },
+      },
+    ]);
+    expect(
+      await processMercadoPagoWebhookNotification({ topic: "payment", resourceId: "p" }),
+    ).toMatchObject({ reason: "RECURRING_PAYMENT_APPROVED" });
+    expect(m.settle).toHaveBeenCalledTimes(1);
+    expect(m.settle).toHaveBeenCalledWith(expect.objectContaining({ id: "p", invoiceId: "i" }));
+    expect(m.legacyPayment).not.toHaveBeenCalled();
+  });
+  it("waits while the approved attempt is absent from the linked invoice", async () => {
+    m.search.mockResolvedValue([{ id: "i", payment: { id: "first-attempt" } }]);
+    expect(
+      await processMercadoPagoWebhookNotification({ topic: "payment", resourceId: "p" }),
+    ).toMatchObject({ reason: "AWAITING_RECURRING_INVOICE" });
+    expect(m.settle).not.toHaveBeenCalled();
+  });
+  it("ignores an amount that only validates the card", async () => {
+    m.payment.mockResolvedValue({
+      id: "p",
+      external_reference: "origin",
+      status: "approved",
+      transaction_amount: 950,
+      currency_id: "CLP",
+    });
+    await processMercadoPagoWebhookNotification({ topic: "payment", resourceId: "p" });
+    expect(m.search).not.toHaveBeenCalled();
+    expect(m.settle).not.toHaveBeenCalled();
+  });
+  it("does not settle a generic plan charge with no business reference", async () => {
+    m.findOrigin.mockResolvedValue(null);
+    m.payment.mockResolvedValue({ id: "p", external_reference: "P005", status: "approved" });
+    expect(
+      await processMercadoPagoWebhookNotification({ topic: "payment", resourceId: "p" }),
+    ).toMatchObject({ reason: "PAYMENT_RECORD_NOT_FOUND" });
+    expect(m.search).not.toHaveBeenCalled();
     expect(m.settle).not.toHaveBeenCalled();
   });
 });
