@@ -123,7 +123,7 @@ export const createPurchaseCompleteController = async (req, res) => {
 
 export const getPurchasesController = async (req, res) => {
     try {
-        const purchases = await getPurchases(req.prisma);
+        const purchases = await getPurchases(req.prisma, tzOf(req));
         res.status(200).json(purchases);
     } catch (error) {
         console.error("(purchase.controller.js): Error fetching purchases:", error);
@@ -134,7 +134,7 @@ export const getPurchasesController = async (req, res) => {
 export const getPurchaseByIdController = async (req, res) => {
     try {
         const { id } = req.params;
-        const purchase = await getPurchaseById(id, req.prisma);
+        const purchase = await getPurchaseById(id, req.prisma, tzOf(req));
         if (!purchase) {
             return res.status(404).json({ message: "Purchase not found" });
         }
@@ -247,7 +247,7 @@ export const getDayPurchasesController = async (req, res) => {
 export const getPurchasesByProviderIdController = async (req, res) => {
     try {
         const { providerId } = req.params;
-        const purchasesFound = await getPurchasesByProviderIdService(providerId, req.prisma);
+        const purchasesFound = await getPurchasesByProviderIdService(providerId, req.prisma, tzOf(req));
         res.status(200).json(purchasesFound);
     } catch (error) {
         console.error("(purchase.controller.js): Error getting purchases by provider ID:", error);

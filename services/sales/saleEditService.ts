@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient, Payment } from "../../src/generated/business/index.js";
 import {
   addDaysToDateKey,
+  businessInstantDateKey,
   DEFAULT_BUSINESS_TIMEZONE,
-  toBusinessDateKey,
 } from "../../libs/businessTimezone.js";
 import {
   recordFinancialTransaction,
@@ -33,7 +33,7 @@ function fail(statusCode: number, code: string, message: string): never {
 }
 
 function dateKey(value: Date | string, timeZone: string): string {
-  const key = toBusinessDateKey(new Date(value), timeZone);
+  const key = businessInstantDateKey(value, timeZone);
   if (!key) fail(400, "INVALID_SALE_DATE", "La fecha de la venta no es válida.");
   return key;
 }

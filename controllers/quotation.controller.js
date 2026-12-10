@@ -47,7 +47,7 @@ export const createQuotationController = async (req, res) => {
 
 export const getQuotationsController = async (req, res) => {
     try {
-        const quotations = await getQuotations(req.prisma);
+        const quotations = await getQuotations(req.prisma, req.businessTimezone);
         res.status(200).json(quotations);
     } catch (error) {
         console.error("(quotation.controller.js): Error fetching quotations:", error);
@@ -69,7 +69,7 @@ export const getQuotationByIdController = async (req, res) => {
             console.warn("[quotation] Sync entregas Resend:", syncError.message);
         }
 
-        const quotation = await getQuotationById(id, req.prisma);
+        const quotation = await getQuotationById(id, req.prisma, req.businessTimezone);
         if (!quotation) {
             return res.status(404).json({ message: "Cotización no encontrada." });
         }
@@ -111,7 +111,7 @@ export const deleteQuotationController = async (req, res) => {
     try {
         const { id } = req.params;
         
-        const quotation = await getQuotationById(id, req.prisma);
+        const quotation = await getQuotationById(id, req.prisma, req.businessTimezone);
         if (!quotation) {
             return res.status(404).json({ message: "Quotation not found" });
         }

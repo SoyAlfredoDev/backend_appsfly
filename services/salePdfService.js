@@ -1,21 +1,11 @@
 import PDFDocument from "pdfkit";
+import { formatBusinessInstantDate } from "../libs/businessTimezone.js";
 
 const BRAND = "#059669";
 
 function formatCurrency(amount) {
     const value = Number(amount) || 0;
     return value.toLocaleString("es-CL", { style: "currency", currency: "CLP" });
-}
-
-function formatDate(value) {
-    if (!value) return "—";
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
-    return date.toLocaleDateString("es-CL", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-    });
 }
 
 function resolveBusinessLines(business) {
@@ -83,7 +73,11 @@ export function generateSalePdfBuffer({
 
         doc.font("Helvetica").fontSize(10).fillColor("#374151");
         const meta = [
-            ["Fecha", formatDate(sale?.createdAt)],
+            ["Fecha", formatBusinessInstantDate(sale?.createdAt, business, {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+            }) || "—"],
             ["Cliente", customerName],
         ];
         meta.forEach(([label, value]) => {

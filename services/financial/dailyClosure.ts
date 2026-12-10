@@ -1,8 +1,8 @@
 import { CashBookError, parseCountedCash } from "./cashBook.js";
-import { sanitizeTimezone } from "../../libs/businessTimezone.js";
+import { businessInstantDateKey } from "../../libs/businessTimezone.js";
 
 export function closureToday(timeZone: string, now = new Date()): string {
-  return now.toLocaleDateString("en-CA", { timeZone: sanitizeTimezone(timeZone) });
+  return businessInstantDateKey(now, timeZone) ?? "";
 }
 
 export function parseClosureDay(value: unknown, timeZone: string): string {

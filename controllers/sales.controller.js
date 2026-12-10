@@ -84,6 +84,7 @@ export const getSalesController = async (req, res) => {
             q,
             deliveryStatus,
             deliveryByWorkOrders,
+            timeZone: tzOf(req),
         });
         res.status(200).json(result);
     } catch (error) {

@@ -1,4 +1,5 @@
 import { getBusinessByIdService } from "./businessService.js";
+import { formatBusinessInstantDate } from "../libs/businessTimezone.js";
 import { resolveSaleShareToken } from "./salePublicShareService.js";
 
 const IVA_RATE = 0.19;
@@ -118,13 +119,11 @@ function buildPublicPayload(sale, business) {
         .join(" ")
         .trim() || "Cliente";
 
-    const saleDate = sale.createdAt
-        ? new Date(sale.createdAt).toLocaleDateString("es-CL", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-        })
-        : "—";
+    const saleDate = formatBusinessInstantDate(sale.createdAt, business, {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+    }) || "—";
 
     const documentLabel =
         DOCUMENT_LABELS[sale.documentType] || DOCUMENT_LABELS.RECEIPT;

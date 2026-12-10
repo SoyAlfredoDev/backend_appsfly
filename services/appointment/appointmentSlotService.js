@@ -1,7 +1,8 @@
 import {
     addDaysToDateKey,
+    businessDateRangeBoundsUtc,
+    businessInstantDateKey,
     getTodayBusinessDate,
-    toBusinessDateKey,
     zonedDateTimeToUtc,
 } from "../../libs/businessTimezone.js";
 import {
@@ -66,11 +67,8 @@ export async function listAvailableSlots({
     const endKey = toKey > maxKey ? maxKey : toKey;
     if (cursor > endKey) return [];
 
-    const rangeStart = zonedDateTimeToUtc(cursor, timezone, { hour: 0, minute: 0 });
-    const rangeEndExclusive = zonedDateTimeToUtc(addDaysToDateKey(endKey, 1), timezone, {
-        hour: 0,
-        minute: 0,
-    });
+    const { start: rangeStart, endExclusive: rangeEndExclusive } =
+        businessDateRangeBoundsUtc(cursor, endKey, timezone);
 
     const occupied = await prisma.appointment.findMany({
         where: {
@@ -91,6 +89,12 @@ export async function listAvailableSlots({
     const now = new Date();
     const slots = [];
     const seen = new Set();
+    const localTime = new Intl.DateTimeFormat("en-GB", {
+        timeZone: timezone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    });
 
     while (cursor <= endKey) {
         const dayOfWeek = getWeekdayInTimezone(cursor, timezone);
@@ -111,7 +115,8 @@ export async function listAvailableSlots({
                 });
                 const endsAt = new Date(startsAt.getTime() + duration * 60_000);
 
-                if (startsAt <= now) continue;
+                // Una hora local omitida por el cambio de horario no es reservable.
+                if (startsAt <= now || localTime.format(startsAt) !== hm) continue;
 
                 const overlapCount = occupied.filter((appt) =>
                     rangesOverlap(startsAt, endsAt, appt.startsAt, appt.endsAt),
@@ -165,7 +170,7 @@ export async function assertSlotIsBookable({
 
     const duration = settings.slotDurationMinutes || 30;
     const endsAt = new Date(start.getTime() + duration * 60_000);
-    const dateKey = toBusinessDateKey(start, timezone);
+    const dateKey = businessInstantDateKey(start, timezone);
     const todayKey = getTodayBusinessDate(timezone);
     const maxKey = addDaysToDateKey(todayKey, settings.maxDaysAhead || 30);
 

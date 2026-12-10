@@ -1,5 +1,6 @@
 import { getBusinessByIdService } from "./businessService.js";
 import { getQuotationById, updateQuotationStatus } from "./quotationServices.js";
+import { formatBusinessInstantDate } from "../libs/businessTimezone.js";
 import { sendQuotationEmail } from "../emails/dispatchers/quotation.dispatcher.js";
 import { generateQuotationPdfBuffer } from "./quotationPdfService.js";
 import {
@@ -121,7 +122,7 @@ export async function sendQuotationEmailToCustomer(quotationId, businessId, pris
         contactDocument: contact.document,
         customerName,
         quotationNumber: quotation.quotationNumber,
-        quotationDate: quotation.quotationDate || quotation.createdAt,
+        quotationDate: formatBusinessInstantDate(quotation.createdAt, business) || "—",
         quotationExpiresAt: quotation.quotationExpiresAt,
         quotationComment: quotation.quotationComment,
         items,

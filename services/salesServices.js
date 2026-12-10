@@ -6,6 +6,7 @@ import {
     businessDayBoundsUtc,
     businessMonthBoundsUtc,
     DEFAULT_BUSINESS_TIMEZONE,
+    formatBusinessInstantDate,
 } from '../libs/businessTimezone.js';
 import { normalizePagination, paginatedResult } from '../libs/pagination.js';
 
@@ -47,7 +48,7 @@ const SALE_LIST_INCLUDE = {
     },
 };
 
-function mapSaleListRow(salesOriginal) {
+function mapSaleListRow(salesOriginal, timeZone) {
     const totalPayments = salesOriginal.Payment.reduce(
         (acc, payment) => acc + payment.paymentAmount,
         0,
@@ -56,7 +57,7 @@ function mapSaleListRow(salesOriginal) {
         (acc, detail) => acc + detail.saleDetailTotal,
         0,
     );
-    const saleDate = salesOriginal.createdAt.toLocaleDateString('es-CL');
+    const saleDate = formatBusinessInstantDate(salesOriginal.createdAt, timeZone);
     return {
         ...salesOriginal,
         saleTotalPayments: totalPayments,
@@ -86,6 +87,7 @@ export const getSales = async (prisma, options = {}) => {
             deliveryByWorkOrders = false,
             defaultLimit = 50,
             maxLimit = 100,
+            timeZone = DEFAULT_BUSINESS_TIMEZONE,
         } = options;
 
         const { skip, take, page: safePage, limit: safeLimit } = normalizePagination({
@@ -150,7 +152,7 @@ export const getSales = async (prisma, options = {}) => {
         ]);
 
         return paginatedResult(
-            salesOriginal.map(mapSaleListRow),
+            salesOriginal.map((sale) => mapSaleListRow(sale, timeZone)),
             total,
             safePage,
             safeLimit,
@@ -227,7 +229,7 @@ export const getSalesForDashboardView = async (
         });
 
         return salesOriginal.map((sale) => ({
-            ...mapSaleListRow(sale),
+            ...mapSaleListRow(sale, timeZone),
             ...(netIncomeBySale && { netIncome: netIncomeBySale.get(sale.saleId) }),
         }));
     } catch (error) {

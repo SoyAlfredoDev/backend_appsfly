@@ -121,9 +121,16 @@ export function toBusinessDateKey(date = new Date(), timeZone = DEFAULT_BUSINESS
     if (isUtcMidnightDate(d)) {
         return d.toISOString().slice(0, 10);
     }
-    return d.toLocaleDateString("en-CA", {
-        timeZone: sanitizeTimezone(timeZone),
-    });
+    return businessInstantDateKey(d, timeZone);
+}
+
+/** Clave de calendario de un instante real, incluida la medianoche UTC. */
+export function businessInstantDateKey(value, timeZone = DEFAULT_BUSINESS_TIMEZONE) {
+    if (value == null || value === "") return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isFinite(date.getTime())
+        ? date.toLocaleDateString("en-CA", { timeZone: sanitizeTimezone(timeZone) })
+        : null;
 }
 
 /** Lista IANA permitidos (settings / UI). */
@@ -132,7 +139,23 @@ export function listAllowedBusinessTimezones() {
 }
 
 export function getTodayBusinessDate(timeZone = DEFAULT_BUSINESS_TIMEZONE) {
-    return toBusinessDateKey(new Date(), timeZone);
+    return businessInstantDateKey(new Date(), timeZone);
+}
+
+/**
+ * Formatea un instante real, incluso si coincide con medianoche UTC.
+ * @param {Date | string | null | undefined} value
+ * @param {string | { businessTimezone?: string | null } | null} [timezoneOrBusiness]
+ * @param {Intl.DateTimeFormatOptions} [options]
+ */
+export function formatBusinessInstantDate(value, timezoneOrBusiness, options = {}) {
+    if (value == null || value === "") return "";
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleDateString("es-CL", {
+        ...options,
+        timeZone: resolveBusinessTimezone(timezoneOrBusiness),
+    });
 }
 
 /** Suma días a un YYYY-MM-DD (calendario gregoriano, sin TZ). */
@@ -197,8 +220,9 @@ export function businessMonthBoundsUtc(
     const nextMonth = m === 12 ? 1 : m + 1;
     const nextYear = m === 12 ? y + 1 : y;
     const endKey = `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`;
-    const start = zonedDateTimeToUtc(startKey, timeZone);
-    const endExclusive = zonedDateTimeToUtc(endKey, timeZone);
+    const tz = sanitizeTimezone(timeZone);
+    const start = businessDayStartUtc(startKey, tz);
+    const endExclusive = businessDayStartUtc(endKey, tz);
     return { start, endExclusive, endInclusive: new Date(endExclusive.getTime() - 1) };
 }
 

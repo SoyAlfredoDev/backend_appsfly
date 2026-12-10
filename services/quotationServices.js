@@ -1,3 +1,5 @@
+import { formatBusinessInstantDate, DEFAULT_BUSINESS_TIMEZONE } from "../libs/businessTimezone.js";
+
 const QUOTATION_LIST_INCLUDE = {
     customer: {
         select: {
@@ -21,13 +23,6 @@ const QUOTATION_LIST_INCLUDE = {
         },
     },
 };
-
-function formatQuotationDate(value) {
-    if (!value) return "—";
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
-    return date.toLocaleDateString("es-CL");
-}
 
 function sumQuotationDetails(details = []) {
     return details.reduce((acc, detail) => acc + (detail.quotationDetailTotal ?? 0), 0);
@@ -60,9 +55,9 @@ async function assertPrescriptionBelongsToCustomer(prescriptionId, customerId, p
     }
 }
 
-function mapQuotationListRow(quotation) {
+function mapQuotationListRow(quotation, timeZone) {
     const totalDetails = sumQuotationDetails(quotation.QuotationDetail);
-    const quotationDate = formatQuotationDate(quotation.createdAt);
+    const quotationDate = formatBusinessInstantDate(quotation.createdAt, timeZone) || "—";
     return {
         ...quotation,
         quotationTotal: totalDetails,
@@ -85,7 +80,7 @@ export const createQuotation = async (data, prisma) => {
     }
 };
 
-export const getQuotations = async (prisma) => {
+export const getQuotations = async (prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE) => {
     try {
         const quotationsOriginal = await prisma.quotation.findMany({
             include: QUOTATION_LIST_INCLUDE,
@@ -93,14 +88,14 @@ export const getQuotations = async (prisma) => {
                 createdAt: 'desc',
             },
         });
-        return quotationsOriginal.map(mapQuotationListRow);
+        return quotationsOriginal.map((quotation) => mapQuotationListRow(quotation, timeZone));
     } catch (error) {
         console.error("(quotationServices.js): Error getting quotations:", error);
         throw error;
     }
 };
 
-export const getQuotationById = async (id, prisma) => {
+export const getQuotationById = async (id, prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE) => {
     try {
         const res = await prisma.quotation.findUnique({
             where: { quotationId: id },
@@ -155,7 +150,7 @@ export const getQuotationById = async (id, prisma) => {
             ...res,
             QuotationDetail: details,
             quotationTotal: totalDetails,
-            quotationDate: formatQuotationDate(res.createdAt),
+            quotationDate: formatBusinessInstantDate(res.createdAt, timeZone) || "—",
         };
     } catch (error) {
         console.error("(quotationServices.js): Error getting quotation by ID:", error);

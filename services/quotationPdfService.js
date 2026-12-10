@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { formatBusinessInstantDate } from "../libs/businessTimezone.js";
 
 const BRAND = "#059669";
 
@@ -79,7 +80,11 @@ export function generateQuotationPdfBuffer({
 
         doc.font("Helvetica").fontSize(10).fillColor("#374151");
         const meta = [
-            ["Fecha", formatDate(quotation?.quotationDate || quotation?.createdAt)],
+            ["Fecha", formatBusinessInstantDate(quotation?.createdAt, business, {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+            }) || "—"],
             ["Cliente", customerName],
             ["Válida hasta", quotation?.quotationExpiresAt ? formatDate(quotation.quotationExpiresAt) : "—"],
         ];

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { applyHourlySale, businessDayBoundsUtc, closureDayKey } from "../libs/businessTimezone.js";
+import {
+  applyHourlySale,
+  businessDayBoundsUtc,
+  businessMonthBoundsUtc,
+  closureDayKey,
+} from "../libs/businessTimezone.js";
 
 describe("daily closure detail dates", () => {
   it("keeps the calendar day from legacy timestamp text", () => {
@@ -33,5 +38,13 @@ describe("daily closure detail dates", () => {
 
     expect(hourlySales[15]).toMatchObject({ total: 12000, count: 1 });
     expect(hourlySales.reduce((sum, bucket) => sum + bucket.total, 0)).toBe(12000);
+  });
+
+  it("starts the month at the same instant as its first operative day when midnight is skipped", () => {
+    const timeZone = "America/Asuncion";
+    const october = businessMonthBoundsUtc(2023, 10, timeZone);
+    expect(october.start.toISOString()).toBe("2023-10-01T04:00:00.000Z");
+    expect(october.start).toEqual(businessDayBoundsUtc("2023-10-01", timeZone).start);
+    expect(businessMonthBoundsUtc(2023, 9, timeZone).endExclusive).toEqual(october.start);
   });
 });

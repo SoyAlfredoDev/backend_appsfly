@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canAdminAssignPlan,
   describeSubscriptionBilling,
@@ -8,6 +8,9 @@ const future = "2026-12-05T00:00:00.000Z";
 const past = "2026-01-01T00:00:00.000Z";
 
 describe("admin subscription billing channel", () => {
+  beforeEach(() => vi.setSystemTime(new Date("2026-11-30T00:00:00Z")));
+  afterEach(() => vi.useRealTimers());
+
   it("asks for a plan when the business has no subscription", () => {
     const view = describeSubscriptionBilling({
       subscription: null,

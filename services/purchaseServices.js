@@ -14,6 +14,7 @@ import {
     businessDayBoundsUtc,
     businessMonthBoundsUtc,
     DEFAULT_BUSINESS_TIMEZONE,
+    formatBusinessInstantDate,
 } from "../libs/businessTimezone.js";
 
 export const createPurchase = async (data, prisma) => {
@@ -158,7 +159,7 @@ export const createPurchaseComplete = async (
     });
 };
 
-export const getPurchases = async (prisma) => {
+export const getPurchases = async (prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE) => {
     try {
         const purchasesOriginal = await prisma.purchase.findMany({
             include: {
@@ -196,7 +197,7 @@ export const getPurchases = async (prisma) => {
 
         const purchases = purchasesOriginal.map(original => {
             const totalDetails = original.PurchaseDetail.reduce((acc, detail) => acc + detail.purchaseDetailTotal, 0);
-            const purchaseDate = original.createdAt.toLocaleDateString('es-CL');
+            const purchaseDate = formatBusinessInstantDate(original.createdAt, timeZone);
             return {
                 ...original,
                 purchaseTotal: totalDetails, 
@@ -212,7 +213,7 @@ export const getPurchases = async (prisma) => {
 };
 
 
-export const getPurchaseById = async (id, prisma) => {
+export const getPurchaseById = async (id, prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE) => {
     try {
         const res = await prisma.purchase.findUnique({
             where: { purchaseId: id },
@@ -271,7 +272,7 @@ export const getPurchaseById = async (id, prisma) => {
         return {
             ...res,
             purchaseTotal,
-            purchaseDate: res.createdAt.toLocaleDateString("es-CL"),
+            purchaseDate: formatBusinessInstantDate(res.createdAt, timeZone),
         };
     } catch (error) {
         console.error("(purchaseServices.js): Error getting purchase by ID:", error);
@@ -610,7 +611,7 @@ export const countPurchasesService = async (prisma) => {
     }
 };
 
-export const getPurchasesByProviderIdService = async (providerId, prisma) => {
+export const getPurchasesByProviderIdService = async (providerId, prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE) => {
     try {
         const purchases = await prisma.purchase.findMany({
             where: { purchaseProviderId: providerId },
@@ -631,7 +632,7 @@ export const getPurchasesByProviderIdService = async (providerId, prisma) => {
                 (acc, d) => acc + d.purchaseDetailTotal,
                 0,
             ),
-            purchaseDate: purchase.createdAt.toLocaleDateString("es-CL"),
+            purchaseDate: formatBusinessInstantDate(purchase.createdAt, timeZone),
         }));
     } catch (error) {
         console.error("(purchaseServices.js): Error getting purchases by provider ID:", error);
