@@ -50,11 +50,11 @@ describe("admin subscription billing channel", () => {
     });
     expect(view.channel).toBe("PAYMENT_LINK");
     expect(view.needsLink).toBe(false);
-    expect(view.checkoutUrl).toBe("https://mpago.la/1AFYzNQ");
+    expect(view.checkoutUrl).toBeNull();
     expect(view.label).toBe("Suscrito con link de Mercado Pago");
   });
 
-  it("asks to send the Pro link when that payment is missing", () => {
+  it("directs businesses to the scoped checkout without exposing a shared Pro link", () => {
     const view = describeSubscriptionBilling({
       subscription: {
         subscriptionPlanId: "P006",
@@ -67,8 +67,8 @@ describe("admin subscription billing channel", () => {
       linkPaymentPlanIds: [],
     });
     expect(view.needsLink).toBe(true);
-    expect(view.checkoutUrl).toBe("https://mpago.la/2Zet5b1");
-    expect(view.label).toBe("Hay que enviar el link");
+    expect(view.checkoutUrl).toBeNull();
+    expect(view.label).toBe("Contratación desde AppsFly");
   });
 
   it("keeps a recurring Mercado Pago charge apart from the payment link", () => {

@@ -19,8 +19,26 @@ export type AccessPeriod = {
   subscriptionEndDate: Date | string;
   subscriptionPlanId: string;
   mpPreapprovalId?: string | null;
-  autoRenewEnabled?: boolean;
+  mpPreapprovalStatus?: string | null;
 };
+
+export function hasOpenMercadoPagoMandate(period: {
+  mpPreapprovalId?: string | null;
+  mpPreapprovalStatus?: string | null;
+}): boolean {
+  const status = period.mpPreapprovalStatus?.toLowerCase();
+  return Boolean(period.mpPreapprovalId) && status !== "cancelled" && status !== "canceled";
+}
+
+export function canResumeMercadoPagoCheckout(
+  checkout: { firstChargeAt?: string | null; checkoutNeedsReview?: boolean },
+  accessEnd: Date | string | null,
+): boolean {
+  if (checkout.checkoutNeedsReview) return false;
+  if (!accessEnd) return true;
+  if (!checkout.firstChargeAt) return false;
+  return new Date(checkout.firstChargeAt).getTime() >= new Date(accessEnd).getTime();
+}
 
 export function assertDeferredStart(agreed: string | null, actual: string | undefined) {
   if (!agreed) return;
@@ -40,9 +58,7 @@ export function assertDeferredStart(agreed: string | null, actual: string | unde
 }
 
 export function checkoutStartDate(periods: AccessPeriod[], now = new Date()): Date | null {
-  if (
-    periods.some((p) => p.subscriptionPlanId !== "P001" && p.mpPreapprovalId && p.autoRenewEnabled)
-  ) {
+  if (periods.some(hasOpenMercadoPagoMandate)) {
     throw Object.assign(
       new Error(
         "El negocio ya tiene una renovación automática. Si hubo un rechazo, Mercado Pago puede reintentar el cobro de la suscripción existente.",

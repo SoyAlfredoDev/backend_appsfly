@@ -41,7 +41,7 @@ describe("subscription billing scenarios", () => {
             subscriptionPlanId: "P005",
             subscriptionStatus: "CANCELLED",
             subscriptionEndDate: end,
-            autoRenewEnabled: false,
+            mpPreapprovalStatus: "canceled",
           },
         ],
         now,
@@ -66,7 +66,7 @@ describe("subscription billing scenarios", () => {
             subscriptionStatus: "ACTIVE",
             subscriptionEndDate: end,
             mpPreapprovalId: "mp1",
-            autoRenewEnabled: true,
+            mpPreapprovalStatus: "authorized",
           },
         ],
         now,
@@ -81,10 +81,29 @@ describe("subscription billing scenarios", () => {
         subscriptionStatus,
         subscriptionEndDate: new Date("2026-10-13T15:00:00Z"),
         mpPreapprovalId: "retrying-mandate",
-        autoRenewEnabled: true,
+        mpPreapprovalStatus: "authorized",
       };
       expect(() => checkoutStartDate([existing], now)).toThrow(/reintentar el cobro/);
-      expect(checkoutStartDate([{ ...existing, autoRenewEnabled: false }], now)).toBeNull();
+      expect(checkoutStartDate([{ ...existing, mpPreapprovalStatus: "canceled" }], now)).toBeNull();
+    },
+  );
+  it.each([null, "pending", "paused"])(
+    "requires cancellation before replacing a %s mandate",
+    (status) => {
+      expect(() =>
+        checkoutStartDate(
+          [
+            {
+              subscriptionPlanId: "P005",
+              subscriptionStatus: "EXPIRED",
+              subscriptionEndDate: now,
+              mpPreapprovalId: "previous",
+              mpPreapprovalStatus: status,
+            },
+          ],
+          now,
+        ),
+      ).toThrow(/renovación automática/);
     },
   );
   it.each([

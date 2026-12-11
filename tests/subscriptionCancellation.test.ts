@@ -23,7 +23,10 @@ vi.mock("../services/subscriptionPaymentService.js", () => ({ FREE_TRIAL_PLAN_ID
 vi.mock("../services/mercadopago/mpApiClient.js", () => ({
   updateMercadoPagoPreapproval: m.remote,
 }));
-import { cancelBusinessSubscriptionRenewal } from "../services/mercadopago/mpSubscriptionBillingService.js";
+import {
+  cancelBusinessSubscriptionRenewal,
+  getBusinessBillingStatus,
+} from "../services/mercadopago/mpSubscriptionBillingService.js";
 const input = {
   businessId: "a",
   userId: "u",
@@ -83,4 +86,36 @@ describe("cancelling recurring billing", () => {
     });
     expect(m.remote).not.toHaveBeenCalled();
   });
+});
+
+describe("resuming billing from the business profile", () => {
+  const checkoutUrl = "https://www.mercadopago.cl/subscriptions/checkout?preapproval_id=new";
+  const paidUntil = new Date("2099-01-09T21:15:18Z");
+
+  it.each([
+    ["2099-01-08T15:00:00Z", "canceled", false, null],
+    ["2099-01-09T21:15:18Z", "authorized", false, null],
+    ["2099-01-09T21:15:18Z", "canceled", true, null],
+    ["2099-01-09T21:15:18Z", "canceled", false, checkoutUrl],
+  ])(
+    "validates the date, existing mandate and review state for %s / %s / %s",
+    async (firstChargeAt, mpPreapprovalStatus, checkoutNeedsReview, expectedUrl) => {
+      m.candidates.mockResolvedValue([
+        {
+          ...base,
+          subscriptionStatus: "ACTIVE",
+          subscriptionEndDate: paidUntil,
+          mpPreapprovalStatus,
+        },
+      ]);
+      m.pending.mockResolvedValue({
+        subscriptionPaymentId: "new-checkout",
+        plan: base.plan,
+        metadata: { checkoutUrl, firstChargeAt, checkoutNeedsReview, mpPreapprovalId: "new" },
+      });
+      const result = await getBusinessBillingStatus("a");
+      expect(result.pendingCheckout?.checkoutUrl).toBe(expectedUrl);
+      expect(result.subscription?.subscriptionEndDate).toEqual(paidUntil);
+    },
+  );
 });

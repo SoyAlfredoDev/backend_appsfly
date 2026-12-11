@@ -117,16 +117,55 @@ describe("checkout orchestration", () => {
       data: expect.objectContaining({ status: "PENDING", amount: 29738 }),
     });
   });
-  it("reuses an existing checkout instead of creating a second mandate", async () => {
+  it.each(["existing", "new"])(
+    "reuses checkout %s without creating a second mandate",
+    async (id) => {
+      m.pending.mockResolvedValue({
+        subscriptionPaymentId: id,
+        subscriptionPlanId: "P005",
+        amount: 29738,
+        currency: "CLP",
+        metadata: {
+          checkoutUrl: "https://www.mercadopago.cl/existing",
+          firstChargeAt: "2099-12-14T15:00:00Z",
+        },
+      });
+      const result = await createMercadoPagoCheckout(input);
+      expect(result.paymentId).toBe(id);
+      expect(m.remote).not.toHaveBeenCalled();
+      expect(m.create).not.toHaveBeenCalled();
+    },
+  );
+  it("does not reuse a link scheduled before the current period ends", async () => {
     m.pending.mockResolvedValue({
       subscriptionPaymentId: "existing",
       subscriptionPlanId: "P005",
-      amount: 29738,
-      currency: "CLP",
-      metadata: { checkoutUrl: "https://www.mercadopago.cl/existing" },
+      metadata: {
+        checkoutUrl: "https://www.mercadopago.cl/existing",
+        firstChargeAt: "2099-12-13T15:00:00Z",
+      },
     });
-    const result = await createMercadoPagoCheckout(input);
-    expect(result.paymentId).toBe("existing");
+    await expect(createMercadoPagoCheckout(input)).rejects.toMatchObject({
+      code: "CHECKOUT_REQUIRES_REVIEW",
+      statusCode: 409,
+    });
+    expect(m.remote).not.toHaveBeenCalled();
+  });
+  it("makes no provider request when an expired plan has a mandate that can retry", async () => {
+    m.subs.mockResolvedValue([
+      {
+        subscriptionPlanId: "P005",
+        subscriptionStatus: "EXPIRED",
+        subscriptionEndDate: "2026-12-08T00:00:00Z",
+        mpPreapprovalId: "retrying",
+        mpPreapprovalStatus: "authorized",
+        autoRenewEnabled: false,
+      },
+    ]);
+    await expect(createMercadoPagoCheckout(input)).rejects.toMatchObject({
+      code: "RECURRING_SUBSCRIPTION_EXISTS",
+      statusCode: 409,
+    });
     expect(m.remote).not.toHaveBeenCalled();
     expect(m.create).not.toHaveBeenCalled();
   });

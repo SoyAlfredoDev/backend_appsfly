@@ -4,6 +4,7 @@ import {
     updateMercadoPagoPreapproval,
 } from "./mpApiClient.js";
 import { FREE_TRIAL_PLAN_ID } from "../subscriptionPaymentService.js";
+import { canResumeMercadoPagoCheckout, hasOpenMercadoPagoMandate } from "../billing/subscriptionLifecycle.js";
 import {
     isValidCancellationConfirmation,
     SUBSCRIPTION_CANCEL_CONFIRMATION_PHRASE,
@@ -65,15 +66,22 @@ export async function getBusinessBillingStatus(businessId) {
         where: { subscriptionBusinessId: businessId, paymentMethod: "MERCADO_PAGO", status: "PENDING" },
         include: { plan: true }, orderBy: { createdAt: "desc" },
     });
+    const active = subscriptions.find(isSubscriptionCurrentlyActive);
+    const current = active ?? subscriptions[0] ?? null;
+    const canResume = pending &&
+        canResumeMercadoPagoCheckout(pending.metadata ?? {}, active?.subscriptionEndDate ?? null) &&
+        !subscriptions.some(subscription =>
+            hasOpenMercadoPagoMandate(subscription) &&
+            subscription.mpPreapprovalId !== pending.metadata?.mpPreapprovalId
+        );
     const pendingCheckout = pending ? {
         paymentId: pending.subscriptionPaymentId, planName: pending.plan.planName,
         firstChargeAt: pending.metadata?.firstChargeAt || null,
         authorized: pending.metadata?.mpPreapprovalStatus === "authorized",
-        checkoutUrl: pending.metadata?.checkoutUrl || null,
+        checkoutUrl: canResume ? pending.metadata?.checkoutUrl || null : null,
         amount: pending.amount, currency: pending.currency,
         canCancel: Boolean(pending.metadata?.mpPreapprovalId),
     } : null;
-    const current = subscriptions.find(isSubscriptionCurrentlyActive) ?? subscriptions[0] ?? null;
 
     if (!current) {
         return {

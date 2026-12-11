@@ -1,5 +1,4 @@
 import { getAllPlansService } from '../services/planService.js';
-import { checkoutUrlForPlan } from '../services/billing/opticsPlanCatalog.js';
 
 export const getPlans = async (req, res) => {
     try {
@@ -7,7 +6,7 @@ export const getPlans = async (req, res) => {
         return res.json(
             plans.map((plan) => ({
                 ...plan,
-                checkoutUrl: checkoutUrlForPlan(plan.planId),
+                checkoutUrl: null,
             })),
         );
     } catch (error) {

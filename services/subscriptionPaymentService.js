@@ -1,8 +1,8 @@
-import { checkoutStartDate, addCalendarMonths, assertDeferredStart } from "./billing/subscriptionLifecycle.js";
+import { checkoutStartDate, addCalendarMonths, assertDeferredStart, canResumeMercadoPagoCheckout } from "./billing/subscriptionLifecycle.js";
 import { registerRecurringAuthorization } from "./billing/recurringSettlement.js";
 import { generalPrisma as general } from "../dbGeneral.js";
 import { getPlanById } from "./planService.js";
-import { createSubscriptionService, getSubscriptionsByBusinessIdService } from "./subscriptionService.js";
+import { createSubscriptionService } from "./subscriptionService.js";
 import {
     getMercadoPagoPayment,
     mapMercadoPagoStatus,
@@ -141,48 +141,67 @@ export async function createMercadoPagoCheckout({
         throw error;
     }
 
-    const existingSubscriptions = await getSubscriptionsByBusinessIdService(subscriptionBusinessId);
-    let firstChargeAt = checkoutStartDate(existingSubscriptions)?.toISOString() || null;
-
     const pricing = getPlanPricing(planSelected.planPrice);
 
-    const paymentRecord = await general.$transaction(async tx => {
+    const { paymentRecord, reusedCheckout } = await general.$transaction(async tx => {
         await tx.$queryRaw`SELECT "businessId" FROM "Business" WHERE "businessId" = ${subscriptionBusinessId} FOR UPDATE`;
-        firstChargeAt = checkoutStartDate(await tx.subscription.findMany({ where: { subscriptionBusinessId } }))?.toISOString() || null;
-        const pending = await tx.subscriptionPayment.findFirst({ where: { subscriptionBusinessId, paymentMethod: "MERCADO_PAGO", status: "PENDING" } });
-        if (pending?.metadata?.checkoutUrl && pending.subscriptionPlanId === subscriptionPlanId) return pending;
-        if (pending) throw Object.assign(new Error("Ya existe una contratación pendiente. Retoma o cancela esa solicitud antes de iniciar otra."), { code: "CHECKOUT_ALREADY_PENDING", statusCode: 409 });
-        return tx.subscriptionPayment.create({
-        data: {
-            subscriptionPaymentId,
-            subscriptionId: null,
-            subscriptionBusinessId,
-            subscriptionPlanId,
-            amount: pricing.total,
-            currency: planSelected.planCurrency || "CLP",
-            paymentMethod: "MERCADO_PAGO",
-            status: "PENDING",
-            externalReference: subscriptionPaymentId,
-            metadata: {
-                pendingSubscriptionId,
-                checkoutStartedAt: new Date().toISOString(),
-                firstChargeAt,
-                billingVersion: 2,
-                billingType: "MONTHLY_RECURRING",
-                netAmount: pricing.net,
-                ivaAmount: pricing.iva,
-                ivaRate: pricing.ivaRate,
+        const periods = await tx.subscription.findMany({ where: { subscriptionBusinessId } });
+        const firstChargeAt = checkoutStartDate(periods)?.toISOString() ?? null;
+        const pending = await tx.subscriptionPayment.findFirst({
+            where: { subscriptionBusinessId, paymentMethod: "MERCADO_PAGO", status: "PENDING" },
+        });
+        if (pending?.metadata?.checkoutUrl && pending.subscriptionPlanId === subscriptionPlanId) {
+            if (!canResumeMercadoPagoCheckout(pending.metadata, firstChargeAt)) {
+                throw Object.assign(new Error("El checkout existente requiere revisión antes de continuar."), {
+                    code: "CHECKOUT_REQUIRES_REVIEW",
+                    statusCode: 409,
+                });
+            }
+            return { paymentRecord: pending, reusedCheckout: true };
+        }
+        if (pending) {
+            throw Object.assign(new Error("Ya existe una contratación pendiente. Retoma o cancela esa solicitud antes de iniciar otra."), {
+                code: "CHECKOUT_ALREADY_PENDING",
+                statusCode: 409,
+            });
+        }
+        const created = await tx.subscriptionPayment.create({
+            data: {
+                subscriptionPaymentId,
+                subscriptionId: null,
+                subscriptionBusinessId,
+                subscriptionPlanId,
+                amount: pricing.total,
+                currency: planSelected.planCurrency || "CLP",
+                paymentMethod: "MERCADO_PAGO",
+                status: "PENDING",
+                externalReference: subscriptionPaymentId,
+                metadata: {
+                    pendingSubscriptionId,
+                    checkoutStartedAt: new Date().toISOString(),
+                    firstChargeAt,
+                    billingVersion: 2,
+                    billingType: "MONTHLY_RECURRING",
+                    netAmount: pricing.net,
+                    ivaAmount: pricing.iva,
+                    ivaRate: pricing.ivaRate,
+                },
+                createdByUserId,
             },
-            createdByUserId,
-        },
+        });
+        return { paymentRecord: created, reusedCheckout: false };
     });
 
-    });
-
-    if (paymentRecord.subscriptionPaymentId !== subscriptionPaymentId) {
-        return { mode: "SUBSCRIPTION_CHECKOUT", checkoutUrl: paymentRecord.metadata.checkoutUrl,
-            paymentId: paymentRecord.subscriptionPaymentId, firstChargeAt: paymentRecord.metadata.firstChargeAt,
-            amount: paymentRecord.amount, currency: paymentRecord.currency };
+    const firstChargeAt = paymentRecord.metadata.firstChargeAt ?? null;
+    if (reusedCheckout) {
+        return {
+            mode: "SUBSCRIPTION_CHECKOUT",
+            checkoutUrl: paymentRecord.metadata.checkoutUrl,
+            paymentId: paymentRecord.subscriptionPaymentId,
+            firstChargeAt,
+            amount: paymentRecord.amount,
+            currency: paymentRecord.currency,
+        };
     }
     let preapproval;
     try {

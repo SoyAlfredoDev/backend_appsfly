@@ -102,28 +102,13 @@ async function loadBillingContext(businessId) {
             planName: plan.planName,
             planPrice: plan.planPrice,
             planCurrency: plan.planCurrency,
-            checkoutUrl: billing && plan.planId === current?.subscriptionPlanId
-                ? billing.checkoutUrl
-                : null,
+            checkoutUrl: null,
         })),
     };
-}
-
-function checkoutForAssignable(planId) {
-    const catalog = findOpticsPlan(planId);
-    return catalog?.forSale ? catalog.checkoutUrl : null;
 }
 
 export async function getBusinessSubscriptionAdminView(businessId) {
-    const context = await loadBillingContext(businessId);
-    return {
-        subscription: context.subscription,
-        billing: context.billing,
-        assignablePlans: context.assignablePlans.map((plan) => ({
-            ...plan,
-            checkoutUrl: checkoutForAssignable(plan.planId),
-        })),
-    };
+    return loadBillingContext(businessId);
 }
 
 function chargedAmount(plan) {
@@ -202,38 +187,10 @@ export async function assignBusinessPlan({ businessId, planId, adminUserId }) {
     return getBusinessSubscriptionAdminView(businessId);
 }
 
-export async function recordBusinessLinkPayment({ businessId, adminUserId }) {
-    const view = await getBusinessSubscriptionAdminView(businessId);
-    const subscription = view.subscription;
-    if (!subscription) {
-        throw httpError("El negocio no tiene una suscripción para registrar el link.", 404, "SUBSCRIPTION_NOT_FOUND");
-    }
-    if (!view.billing.checkoutUrl) {
-        throw httpError("Este plan no se cobra con un link de Mercado Pago.", 409, "PAYMENT_LINK_NOT_AVAILABLE");
-    }
-
-    const plan = await getPlanById(subscription.subscriptionPlanId);
-    const amount = chargedAmount(plan);
-
-    await general.subscriptionPayment.create({
-        data: {
-            subscriptionPaymentId: crypto.randomUUID(),
-            subscriptionId: subscription.subscriptionId,
-            subscriptionBusinessId: businessId,
-            subscriptionPlanId: subscription.subscriptionPlanId,
-            amount,
-            currency: plan?.planCurrency || "CLP",
-            paymentMethod: "MERCADO_PAGO",
-            status: "APPROVED",
-            externalReference: `admin-link-${subscription.subscriptionId}`,
-            metadata: {
-                source: LINK_PAYMENT_SOURCE,
-                checkoutUrl: view.billing.checkoutUrl,
-                recordedAt: new Date().toISOString(),
-            },
-            createdByUserId: adminUserId,
-        },
-    });
-
-    return getBusinessSubscriptionAdminView(businessId);
+export async function recordBusinessLinkPayment() {
+    throw httpError(
+        "Los pagos de suscripción se concilian con el cobro de Mercado Pago asociado al negocio.",
+        409,
+        "PAYMENT_LINK_NOT_AVAILABLE",
+    );
 }

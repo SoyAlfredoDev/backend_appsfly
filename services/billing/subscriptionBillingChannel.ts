@@ -1,4 +1,5 @@
-import { checkoutUrlForPlan, findOpticsPlan, PLAN_IDS } from "./opticsPlanCatalog.js";
+import { findOpticsPlan, PLAN_IDS } from "./opticsPlanCatalog.js";
+import { hasOpenMercadoPagoMandate } from "./subscriptionLifecycle.js";
 
 export type BillingChannel = "NONE" | "TRIAL" | "PAYMENT_LINK" | "PREAPPROVAL";
 
@@ -51,22 +52,16 @@ export function describeSubscriptionBilling(input: {
       needsLink: true,
       checkoutUrl: null,
       label: "Sin suscripción",
-      detail: "Hay que elegir un plan y enviar su link de Mercado Pago.",
+      detail: "El negocio puede elegir un plan desde su cuenta en AppsFly.",
     };
   }
 
-  const checkoutUrl = checkoutUrlForPlan(subscription.subscriptionPlanId);
   const paidByLink = input.linkPaymentPlanIds.includes(subscription.subscriptionPlanId);
   const preapprovalStatus = subscription.mpPreapprovalStatus
     ? ` Estado en Mercado Pago: ${subscription.mpPreapprovalStatus}.`
     : "";
 
-  if (
-    subscription.mpPreapprovalId &&
-    !["cancelled", "canceled", "paused"].includes(
-      subscription.mpPreapprovalStatus?.toLowerCase() ?? "",
-    )
-  ) {
+  if (hasOpenMercadoPagoMandate(subscription)) {
     return {
       channel: "PREAPPROVAL",
       needsLink: false,
@@ -82,28 +77,27 @@ export function describeSubscriptionBilling(input: {
       needsLink: false,
       checkoutUrl: null,
       label: "Prueba vigente",
-      detail: "No hay cobro. Al pasar a Start o Pro hay que enviar el link de ese plan.",
+      detail: "El negocio puede programar el primer cobro desde su cuenta en AppsFly.",
     };
   }
 
-  if (checkoutUrl && paidByLink) {
+  if (paidByLink) {
     return {
       channel: "PAYMENT_LINK",
       needsLink: false,
-      checkoutUrl,
+      checkoutUrl: null,
       label: "Suscrito con link de Mercado Pago",
-      detail: "El pago de este plan quedó registrado como link de Mercado Pago.",
+      detail: "Revisa en Mercado Pago si el mandato anterior aún tiene renovaciones programadas.",
     };
   }
 
-  if (checkoutUrl) {
+  if (findOpticsPlan(subscription.subscriptionPlanId)?.forSale && !isTrial(subscription)) {
     return {
       channel: "PAYMENT_LINK",
       needsLink: true,
-      checkoutUrl,
-      label: "Hay que enviar el link",
-      detail:
-        "Este plan se cobra con el link de Mercado Pago y todavía no tiene ese pago registrado.",
+      checkoutUrl: null,
+      label: "Contratación desde AppsFly",
+      detail: "El negocio puede iniciar un checkout asociado a su cuenta desde AppsFly.",
     };
   }
 
@@ -113,7 +107,7 @@ export function describeSubscriptionBilling(input: {
       needsLink: true,
       checkoutUrl: null,
       label: "Prueba terminada",
-      detail: "Hay que elegir Start o Pro y enviar su link.",
+      detail: "El negocio puede elegir Start o Pro desde su cuenta en AppsFly.",
     };
   }
 
