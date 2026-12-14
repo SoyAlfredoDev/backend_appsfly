@@ -414,4 +414,43 @@ describe.each(["dedicated", "shared"] as const)("anulación de venta en PostgreS
         .expect(409);
     },
   );
+  it.skipIf(!url)(
+    "conciliación histórica en tarjeta y detalle sin depender del saldo guardado",
+    async () => {
+      const date = businessDayBoundsUtc(addDaysToDateKey(today, -80), timeZone).start;
+      const debt = await createSale(date, [10000, 5000]);
+      const settled = await createSale(new Date(), [30000]);
+      await prisma.sale.update({ where: { saleId: debt.saleId }, data: { salePendingAmount: 0 } });
+      await prisma.sale.update({
+        where: { saleId: settled.saleId },
+        data: { salePendingAmount: 30000 },
+      });
+      const verify = async (balance: number) => {
+        const card = await request(app).get("/api/sales/monthNow").set(headers()).expect(200);
+        expect(card.body.salePendingAmount).toBe(balance);
+        const detail = await request(app)
+          .get("/api/sales/dashboard/pending")
+          .set(headers())
+          .expect(200);
+        expect(detail.body).toEqual(
+          balance
+            ? [expect.objectContaining({ saleId: debt.saleId, salePendingAmount: balance })]
+            : [],
+        );
+      };
+      await verify(15000);
+      const input = { paymentAmount: 5000, paymentId: randomUUID(), paymentMethod: "2" } as const;
+      await addGeneralSalePayment(prisma, userId, debt.saleId, input, true);
+      await addGeneralSalePayment(prisma, userId, debt.saleId, input, true);
+      await verify(10000);
+      await addGeneralSalePayment(
+        prisma,
+        userId,
+        debt.saleId,
+        { ...input, paymentId: randomUUID(), paymentAmount: 10000 },
+        true,
+      );
+      await verify(0);
+    },
+  );
 });

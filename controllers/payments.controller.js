@@ -1,33 +1,5 @@
-import { createPaymentService, getPaymentsService, getPaymentBySaleIdService, sumPaymentsByPaymentMethodsService } from '../services/paymentsService.js';
+import { getPaymentsService, getPaymentBySaleIdService, sumPaymentsByPaymentMethodsService } from '../services/paymentsService.js';
 import { getSalesByCustomerIdService } from '../services/salesServices.js'
-
-export const createPaymentController = async (req, res) => {
-    try {
-        const { paymentId, saleId, paymentAmount, paymentMethod } = req.body;
-        const createdByUserId = req.user.payload.id
-        const data = {
-            paymentId,
-            saleId,
-            paymentAmount: Number(paymentAmount),
-            paymentMethod: String(paymentMethod),
-            createdByUserId
-        }
-        const payment = await createPaymentService(data, req.prisma);
-        res.status(201).json({
-            message: 'payment created successfully',
-            payment
-        });
-    } catch (error) {
-        if (error.statusCode || error.code === "P2034") {
-            return res.status(error.statusCode ?? 409).json({
-                message: error.statusCode ? error.message : "La venta cambió. Recarga e intenta nuevamente.",
-                code: error.statusCode ? error.code : "SALE_CHANGED",
-            });
-        }
-        console.error("(payment.controller.js): Error creating payment:", error);
-        res.status(500).json({ message: "Internal server error" });
-    }
-};
 
 export const getPaymentsController = async (req, res) => {
     try {

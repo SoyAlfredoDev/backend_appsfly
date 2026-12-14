@@ -94,8 +94,7 @@ export async function createGeneralSaleController(req: Request, res: Response) {
   }
 }
 
-export async function generalPaymentController(req: Request, res: Response, next: NextFunction) {
-  if (!usesRetailSales(req.tenantBusinessType)) return next();
+export async function generalPaymentController(req: Request, res: Response) {
   try {
     const { prisma, userId } = tenantContext(req);
     const saleId: unknown = req.body?.saleId;
@@ -108,7 +107,7 @@ export async function generalPaymentController(req: Request, res: Response, next
       userId,
       saleId.trim(),
       input,
-      req.tenantBusinessType === CLOTHING_BUSINESS_TYPE,
+      !usesRetailSales(req.tenantBusinessType) || req.tenantBusinessType === CLOTHING_BUSINESS_TYPE,
     );
     return res.status(created ? 201 : 200).json({ payment });
   } catch (error) {

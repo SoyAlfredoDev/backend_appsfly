@@ -15,13 +15,13 @@ const mocks = vi.hoisted(() => ({
     aggregate: vi.fn(),
     groupBy: vi.fn(),
   },
-  saleDetail: { create: vi.fn() },
+  saleDetail: { aggregate: vi.fn(), create: vi.fn() },
   customer: { findUnique: vi.fn() },
   product: { findMany: vi.fn(), findUnique: vi.fn() },
   service: { findMany: vi.fn() },
   productStock: { update: vi.fn() },
   inventoryMovement: { create: vi.fn() },
-  payment: { create: vi.fn(), findUnique: vi.fn() },
+  payment: { aggregate: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
   transactions: { create: vi.fn(), findFirst: vi.fn() },
 }));
 
@@ -284,6 +284,8 @@ describe("operación de Negocio general", () => {
     expect(legacy.status).toBe(201);
     expect(legacy.body.sale.saleDeliveryStatus).toBeNull();
     mocks.sale.findUnique.mockResolvedValue({ saleNumber: "optics-nro", saleCancelledAt: null });
+    mocks.saleDetail.aggregate.mockResolvedValue({ _sum: { saleDetailTotal: 30000 } });
+    mocks.payment.aggregate.mockResolvedValue({ _sum: { paymentAmount: 10000 } });
     const payment = await request(app).post("/payments").set("X-Test-Business", "optics").send({
       saleId: "optics-sale",
       paymentId: "optics-payment",
@@ -291,7 +293,10 @@ describe("operación de Negocio general", () => {
       paymentMethod: "2",
     });
     expect(payment.status).toBe(201);
-    expect(mocks.sale.update).not.toHaveBeenCalled();
+    expect(mocks.sale.update).toHaveBeenCalledWith({
+      where: { saleId: "optics-sale" },
+      data: { saleTotal: 30000, saleTotalPayments: 20000, salePendingAmount: 10000 },
+    });
     expect((await request(app).get("/work-orders").set("X-Test-Business", "optics")).body).toEqual([
       { workOrderId: "optics-order" },
     ]);

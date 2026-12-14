@@ -167,7 +167,7 @@ export const getMonthlySalesNowController = async (req, res) => {
         const today = getTodayBusinessDate(tzOf(req));
         const [year, month] = today.split("-").map(Number);
 
-        res.status(200).json(await getMonthlySales(month, year, req.prisma, tzOf(req)));
+        res.status(200).json(await getMonthlySales(month, year, req.prisma, tzOf(req), { allReceivables: true }));
     } catch (error) {
         console.error("(sales.controller.js): Error getting monthly sales:", error);
         res.status(500).json({ message: "Internal server error" });

@@ -1,6 +1,5 @@
 import { Router } from "express";
 import {
-    createPaymentController,
     getPaymentBySaleIdController,
     getPaymentsController,
     getSumPaymentsByPaymentMethodsController,
@@ -18,6 +17,6 @@ router.get('/payments/sum/:paymentMethod', authRequired, dbSelectorMiddleware, g
 router.get('/payments/customer/:customerId', authRequired, dbSelectorMiddleware, getPaymentByCustomerIdController);
 router.get('/payments', authRequired, dbSelectorMiddleware, getPaymentsController);
 router.get('/payments/:id', authRequired, dbSelectorMiddleware, getPaymentBySaleIdController);
-router.post('/payments', authRequired, dbSelectorMiddleware, pendingDailyClosureMiddleware, generalPaymentController, createPaymentController);
+router.post('/payments', authRequired, dbSelectorMiddleware, pendingDailyClosureMiddleware, generalPaymentController);
 
 export default router;

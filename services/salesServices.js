@@ -1,3 +1,4 @@
+import { outstandingSales, outstandingTotal } from "./sales/dashboardReceivables.js";
 import { parseStoredAmount, TRANSACTION_TYPES } from "./financial/cashBook.js";
 import { assertSaleActive } from "./sales/saleCancellationService.js";
 import { getTodayBusinessDate } from '../libs/businessDate.js';
@@ -177,6 +178,10 @@ export const getSalesForDashboardView = async (
     }
 
     try {
+        if (view === 'pending') {
+            const sales = await outstandingSales(prisma, SALE_LIST_INCLUDE);
+            return sales.map((sale) => mapSaleListRow(sale, timeZone));
+        }
         const today = getTodayBusinessDate(timeZone);
         const [year, month] = today.split('-').map(Number);
         let where = {};
@@ -216,9 +221,6 @@ export const getSalesForDashboardView = async (
             where = { saleId: { in: [...netIncomeBySale.keys()] } };
         }
         if (view !== 'todayIncome') where.saleCancelledAt = null;
-        if (view === 'pending') {
-            where.salePendingAmount = { gt: 0 };
-        }
 
         const salesOriginal = await prisma.sale.findMany({
             where,
@@ -409,37 +411,20 @@ export const getMonthlySales = async (
     year,
     prisma,
     timeZone = DEFAULT_BUSINESS_TIMEZONE,
+    { allReceivables = false } = {},
 ) => {
     try {
         const { start, endExclusive } = businessMonthBoundsUtc(year, month, timeZone);
-        const total = await prisma.sale.aggregate({
-            _sum: {
-                saleTotal: true,
-            },
-            where: {
-                saleCancelledAt: null,
-                createdAt: {
-                    gte: start,
-                    lt: endExclusive,
-                },
-            },
-        });
-        const pendint = await prisma.sale.aggregate({
-            _sum: {
-                salePendingAmount: true,
-            },
-            where: {
-                saleCancelledAt: null,
-                createdAt: {
-                    gte: start,
-                    lt: endExclusive,
-                },
-            },
+        const monthly = await prisma.sale.aggregate({
+            _sum: { saleTotal: true, salePendingAmount: true },
+            where: { saleCancelledAt: null, createdAt: { gte: start, lt: endExclusive } },
         });
         const data = {
-            saleTotal: total._sum.saleTotal || 0,
-            salePendingAmount: pendint._sum.salePendingAmount || 0
-        }
+            saleTotal: monthly._sum.saleTotal ?? 0,
+            salePendingAmount: allReceivables
+                ? await outstandingTotal(prisma)
+                : monthly._sum.salePendingAmount ?? 0,
+        };
         return data
 
     } catch (error) {
