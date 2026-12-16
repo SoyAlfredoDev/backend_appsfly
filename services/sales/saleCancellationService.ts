@@ -211,11 +211,16 @@ export async function previewSaleCancellation(
 ) {
   return prisma.$transaction(
     async (tx) => {
-      const { preview } = await readCancellationContext(tx, saleId);
+      const { preview, sale } = await readCancellationContext(tx, saleId);
       const { closed } = await checkCashDay(tx, timeZone);
       return {
         ...preview,
-        blockReason: closed ? dayClosedMessage : preview.cancelledAt ? null : preview.blockReason,
+        blockReason:
+          closed && sale.saleChannel !== "WEB"
+            ? dayClosedMessage
+            : preview.cancelledAt
+              ? null
+              : preview.blockReason,
       };
     },
     { isolationLevel: "RepeatableRead" },
@@ -260,7 +265,8 @@ export async function cancelSale({ prisma, saleId, userId, timeZone, body }: Sal
         return cancellationRecord(sale);
       }
       const { operationAt, closed } = await checkCashDay(tx, timeZone);
-      if (closed) throw new SaleCancellationError(409, "DAY_CLOSED", dayClosedMessage);
+      if (closed && sale.saleChannel !== "WEB")
+        throw new SaleCancellationError(409, "DAY_CLOSED", dayClosedMessage);
       if (preview.blockReason)
         throw new SaleCancellationError(409, "SALE_CANCELLATION_BLOCKED", preview.blockReason);
       if (previewVersion && previewVersion !== preview.previewVersion)
@@ -291,6 +297,7 @@ export async function cancelSale({ prisma, saleId, userId, timeZone, body }: Sal
         .sort((a, b) => a.productId.localeCompare(b.productId));
       for (const { productId, detailId, quantityDelta } of movements) {
         await applyInventoryMovement(tx, {
+          webSale: sale.saleChannel === "WEB",
           productId,
           movementType: "ANULACION_VENTA",
           quantityDelta,
@@ -356,7 +363,8 @@ export async function recordSaleRefund({ prisma, saleId, userId, timeZone, body 
       });
       if (existing) return { refundedAt: existing.createdAt };
       const { operationAt, closed } = await checkCashDay(tx, timeZone);
-      if (closed) throw new SaleCancellationError(409, "DAY_CLOSED", dayClosedMessage);
+      if (closed && sale.saleChannel !== "WEB")
+        throw new SaleCancellationError(409, "DAY_CLOSED", dayClosedMessage);
 
       const refund = await recordFinancialTransaction(tx, {
         transactionId: randomUUID(),

@@ -635,6 +635,8 @@ enum TicketDetailOrigin {
 
 
 model IntegrationKey {
+    storeOrigin String?
+    storeVerifiedAt DateTime?
     id          String   @id
     businessId  String
     createdBy   String

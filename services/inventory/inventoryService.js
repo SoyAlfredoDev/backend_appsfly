@@ -1,3 +1,4 @@
+import { reservations } from "../integrations/shopStock.js";
 export class InsufficientStockError extends Error {
     constructor(message, details = {}) {
         super(message);
@@ -10,12 +11,13 @@ export class InsufficientStockError extends Error {
 /**
  * Aplica un movimiento de inventario dentro de una transacción Prisma (TenantDB).
  * @param {import('@prisma/client').Prisma.TransactionClient} tx
- * @param {{ productId: string, movementType: string, quantityDelta: number, referenceType?: string, referenceId?: string | null, referenceLabel?: string | null, reason?: string | null, notes?: string | null, createdByUserId: string, allowNegativeOverride?: boolean, unitCost?: number | null, occurredAt?: Date | null }} movement
+ * @param {{ productId: string, movementType: string, quantityDelta: number, webSale?: boolean, referenceType?: string, referenceId?: string | null, referenceLabel?: string | null, reason?: string | null, notes?: string | null, createdByUserId: string, allowNegativeOverride?: boolean, unitCost?: number | null, occurredAt?: Date | null }} movement
  */
 export async function applyInventoryMovement(tx, {
     productId,
     movementType,
     quantityDelta,
+    webSale = false,
     referenceType = "NONE",
     referenceId = null,
     referenceLabel = null,
@@ -61,13 +63,16 @@ export async function applyInventoryMovement(tx, {
     const stockAfter = stockBefore + delta;
     const canGoNegative = allowNegativeOverride || product.productAllowZeroStock;
 
-    if (stockAfter < 0 && !canGoNegative) {
+    const held = delta < 0 ? (await reservations(tx)).get(productId) ?? 0 : 0;
+    const split = stock.webAllocation != null;
+    const reserved = split ? (webSale ? stockBefore - stock.webAllocation + held : stock.webAllocation) : held;
+    if ((delta < 0 && (split || reserved > 0) && stockAfter < reserved) || (stockAfter < 0 && !canGoNegative)) {
         throw new InsufficientStockError(
-            `Stock insuficiente para "${product.productName}" (disponible: ${stockBefore}, solicitado: ${Math.abs(delta)})`,
+            `Stock insuficiente para "${product.productName}" (disponible: ${stockBefore - reserved}, solicitado: ${Math.abs(delta)})`,
             {
                 productId,
                 productName: product.productName,
-                available: stockBefore,
+                available: stockBefore - reserved,
                 requested: Math.abs(delta),
             },
         );
@@ -75,6 +80,7 @@ export async function applyInventoryMovement(tx, {
 
     const stockUpdate = {
         quantityOnHand: stockAfter,
+        ...(split && webSale ? { webAllocation: { increment: delta } } : {}),
         lastMovementAt: occurredAt ?? new Date(),
         version: { increment: 1 },
     };

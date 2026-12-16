@@ -30,7 +30,7 @@ export const generateReportController = async (req, res) => {
                 if (!month || month < 1 || month > 12 || !year || year < 2000) {
                     return res.status(400).json({ error: "Mes y año inválidos." });
                 }
-                const data = await getMonthlySalesReport(month, year, prisma, timeZone);
+                const data = await getMonthlySalesReport(month, year, prisma, timeZone, req.query.channel);
                 return res.status(200).json(data);
             }
             case "yearly-sales": {
@@ -38,7 +38,7 @@ export const generateReportController = async (req, res) => {
                 if (!year || year < 2000) {
                     return res.status(400).json({ error: "Año inválido." });
                 }
-                const data = await getYearlySalesReport(year, prisma, timeZone);
+                const data = await getYearlySalesReport(year, prisma, timeZone, req.query.channel);
                 return res.status(200).json(data);
             }
             case "inventory-movements": {
@@ -87,7 +87,7 @@ export const generateReportController = async (req, res) => {
                         {
                             startDate,
                             endDate,
-                            sellerId: trimmedSellerId,
+                            sellerId: trimmedSellerId, channel: req.query.channel,
                         },
                         prisma,
                         timeZone,

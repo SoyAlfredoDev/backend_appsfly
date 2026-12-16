@@ -147,7 +147,9 @@ export async function createGeneralSale({
   allowCredit,
   controlDelivery,
   transaction,
+  web = false,
 }: {
+  web?: boolean;
   prisma: PrismaClient;
   userId: string;
   input: ReturnType<typeof parseGeneralSale>;
@@ -259,6 +261,7 @@ export async function createGeneralSale({
       data: {
         saleId: input.saleId,
         saleNumber: await defineSaleNumber(tx),
+        ...(web ? { saleChannel: "WEB" as const } : {}),
         saleCustomerId: customer.customerId,
         createdByUserId: userId,
         saleTotal: total,
@@ -292,6 +295,7 @@ export async function createGeneralSale({
         await applyInventoryMovement(tx, {
           productId: line.itemId,
           movementType: "VENTA",
+          webSale: web,
           quantityDelta: -line.quantity,
           referenceType: "SALE_DETAIL",
           referenceId: line.detailId,

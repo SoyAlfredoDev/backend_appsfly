@@ -72,6 +72,7 @@ export async function searchItemSalesCatalog(prisma: PrismaClient, query: string
 type ReportFilters = {
   itemId: string;
   itemKind: ReportItemKind;
+  channel?: "WEB" | "PHYSICAL";
   startDate: string;
   endDate: string;
   page: number;
@@ -80,7 +81,7 @@ type ReportFilters = {
 
 export function getItemSalesReport(
   prisma: PrismaClient,
-  { itemId, itemKind, startDate, endDate, page, timeZone }: ReportFilters,
+  { channel, itemId, itemKind, startDate, endDate, page, timeZone }: ReportFilters,
 ) {
   const { start, endExclusive } = businessDateRangeBoundsUtc(startDate, endDate, timeZone);
   const itemWhere: Prisma.SaleDetailWhereInput =
@@ -88,6 +89,7 @@ export function getItemSalesReport(
   const validSale: Prisma.SaleWhereInput = {
     createdAt: { gte: start, lt: endExclusive },
     saleCancelledAt: null,
+    ...(channel ? { saleChannel: channel === "WEB" ? "WEB" : { not: "WEB" } } : {}),
   };
   const matchingSales: Prisma.SaleWhereInput = {
     ...validSale,
@@ -131,6 +133,7 @@ export function getItemSalesReport(
             select: {
               saleId: true,
               saleNumber: true,
+              saleChannel: true,
               createdAt: true,
               SaleDetail: {
                 where: itemWhere,
@@ -150,9 +153,10 @@ export function getItemSalesReport(
           amount: aggregate._sum.saleDetailTotal ?? 0,
         },
         pagination: { page: pageNumber, totalPages },
-        rows: sales.map(({ saleId, saleNumber, createdAt, SaleDetail }) => ({
+        rows: sales.map(({ saleId, saleChannel, saleNumber, createdAt, SaleDetail }) => ({
           saleId,
           saleNumber,
+          saleChannel,
           createdAt: createdAt.toISOString(),
           quantity: SaleDetail.reduce((sum, line) => sum + line.saleDetailQuantity, 0),
           amount: SaleDetail.reduce((sum, line) => sum + line.saleDetailTotal, 0),

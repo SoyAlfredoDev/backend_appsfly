@@ -50,11 +50,14 @@ function toNumber(value) {
   return typeof value === "bigint" ? Number(value) : Number(value);
 }
 
+function channelWhere(channel) {
+  return channel === "WEB" ? { saleChannel: "WEB" } : channel === "PHYSICAL" ? { saleChannel: { not: "WEB" } } : {};
+}
 export async function getMonthlySalesReport(
   month,
   year,
   prisma,
-  timeZone = DEFAULT_BUSINESS_TIMEZONE,
+  timeZone = DEFAULT_BUSINESS_TIMEZONE, channel,
 ) {
   const { startDate, endDate } = localMonthRange(month, year, timeZone);
 
@@ -67,15 +70,15 @@ export async function getMonthlySalesReport(
       },
       _count: { saleId: true },
       where: {
-        saleCancelledAt: null,
+        ...channelWhere(channel), saleCancelledAt: null,
         createdAt: { gte: startDate, lt: endDate },
       },
     }),
     prisma.sale.findMany({
-      where: { saleCancelledAt: null, createdAt: { gte: startDate, lt: endDate } },
+      where: { ...channelWhere(channel), saleCancelledAt: null, createdAt: { gte: startDate, lt: endDate } },
       select: {
         saleId: true,
-        saleNumber: true,
+        saleNumber: true, saleChannel:true,
         saleTotal: true,
         saleTotalPayments: true,
         salePendingAmount: true,
@@ -90,7 +93,7 @@ export async function getMonthlySalesReport(
       orderBy: { createdAt: "desc" },
     }),
     prisma.sale.aggregate({
-      where: { saleCancelledAt: { gte: startDate, lt: endDate } },
+      where: { ...channelWhere(channel), saleCancelledAt: { gte: startDate, lt: endDate } },
       _count: true,
       _sum: { saleTotal: true },
     }),
@@ -109,7 +112,7 @@ export async function getMonthlySalesReport(
     },
     rows: sales.map((sale) => ({
       id: sale.saleId,
-      number: sale.saleNumber,
+      number: sale.saleNumber, saleChannel:sale.saleChannel,
       date: sale.createdAt,
       customer:
         `${sale.customer?.customerFirstName ?? ""} ${sale.customer?.customerLastName ?? ""}`.trim(),
@@ -120,7 +123,7 @@ export async function getMonthlySalesReport(
   };
 }
 
-export async function getYearlySalesReport(year, prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE) {
+export async function getYearlySalesReport(year, prisma, timeZone = DEFAULT_BUSINESS_TIMEZONE, channel) {
   const { startDate, endDate } = businessYearBoundsUtc(year, timeZone);
   const tz = sanitizeTimezone(timeZone);
 
@@ -134,12 +137,14 @@ export async function getYearlySalesReport(year, prisma, timeZone = DEFAULT_BUSI
             COALESCE(SUM("salePendingAmount"), 0)::int AS "totalPending"
         FROM "Sale"
         WHERE "saleCancelledAt" IS NULL AND "createdAt" >= $2 AND "createdAt" < $3
+        AND ($4::text = 'ALL' OR ("saleChannel" = 'WEB') = ($4::text = 'WEB'))
         GROUP BY EXTRACT(MONTH FROM (("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE $1))
         ORDER BY month ASC
         `,
     tz,
     startDate,
     endDate,
+    channel === "WEB" || channel === "PHYSICAL" ? channel : "ALL",
   );
 
   const monthMap = new Map(monthlyRows.map((row) => [Number(row.month), row]));
@@ -327,7 +332,7 @@ function formatSellerName(user) {
  * @param {string} [timeZone]
  */
 export async function getSalesBySellerReport(
-  { startDate, endDate, sellerId },
+  { startDate, endDate, sellerId, channel },
   prisma,
   timeZone = DEFAULT_BUSINESS_TIMEZONE,
 ) {
@@ -360,19 +365,19 @@ export async function getSalesBySellerReport(
         _count: { saleId: true },
         where: {
           createdByUserId: sellerFilter,
-          saleCancelledAt: null,
+          ...channelWhere(channel), saleCancelledAt: null,
           createdAt: { gte: start, lte: end },
         },
       }),
       prisma.sale.findMany({
         where: {
           createdByUserId: sellerFilter,
-          saleCancelledAt: null,
+          ...channelWhere(channel), saleCancelledAt: null,
           createdAt: { gte: start, lte: end },
         },
         select: {
           saleId: true,
-          saleNumber: true,
+          saleNumber: true, saleChannel:true,
           saleTotal: true,
           saleTotalPayments: true,
           salePendingAmount: true,
@@ -406,7 +411,7 @@ export async function getSalesBySellerReport(
       },
       rows: sales.map((sale) => ({
         id: sale.saleId,
-        number: sale.saleNumber,
+        number: sale.saleNumber, saleChannel:sale.saleChannel,
         date: sale.createdAt,
         sellerId: sellerFilter,
         sellerName,
@@ -421,7 +426,7 @@ export async function getSalesBySellerReport(
 
   const groups = await prisma.sale.groupBy({
     by: ["createdByUserId"],
-    where: { saleCancelledAt: null, createdAt: { gte: start, lte: end } },
+    where: { ...channelWhere(channel), saleCancelledAt: null, createdAt: { gte: start, lte: end } },
     _sum: {
       saleTotal: true,
       saleTotalPayments: true,

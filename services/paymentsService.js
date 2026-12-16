@@ -67,6 +67,7 @@ export const getPaymentByDateService = async (
     endDate,
     prisma,
     timeZone = DEFAULT_BUSINESS_TIMEZONE,
+    physicalOnly = false,
 ) => {
     try {
         const { start, endInclusive } = businessDateRangeBoundsUtc(
@@ -76,6 +77,7 @@ export const getPaymentByDateService = async (
         );
         const payments = await prisma.payment.findMany({
             where: {
+                ...(physicalOnly ? { Sale: { saleChannel: { not: 'WEB' } } } : {}),
                 createdAt: {
                     gte: start,
                     lte: endInclusive,

@@ -7,6 +7,7 @@ const catalogQuery = z.object({ q: z.string().trim().min(1).max(120) });
 const reportQuery = z.object({
   itemId: z.string().trim().min(1).max(128),
   itemKind: z.enum(["product", "service"]),
+  channel: z.enum(["WEB", "PHYSICAL"]).optional(),
   startDate: z.iso.date(),
   endDate: z.iso.date(),
   page: z

@@ -8,6 +8,8 @@
     }
   },
   "crons": [
+    { "path": "/api/cron/web-closures", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/web-closures/reconcile", "schedule": "0 4 * * *" },
     {
       "path": "/api/cron/email-campaigns",
       "schedule": "0 14 * * *"

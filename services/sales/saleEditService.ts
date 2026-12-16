@@ -39,10 +39,11 @@ function dateKey(value: Date | string, timeZone: string): string {
 }
 
 export function getSaleEditability(
-  sale: { createdAt: Date | string; saleCancelledAt?: Date | null } | null,
+  sale: { saleChannel?: string; createdAt: Date | string; saleCancelledAt?: Date | null } | null,
   { today, timeZone = DEFAULT_BUSINESS_TIMEZONE, isClosed = false }: EditOptions = {},
 ) {
   if (!sale) return { allowed: false, reason: "SALE_NOT_FOUND" };
+  if (sale.saleChannel === "WEB") return { allowed: false, reason: "WEB_SALE" };
   if (sale.saleCancelledAt) return { allowed: false, reason: "SALE_CANCELLED" };
   const currentDate = today || dateKey(new Date(), timeZone);
   const saleDate = dateKey(sale.createdAt, timeZone);
@@ -224,6 +225,8 @@ export async function updateSaleAsAdmin({
         today: dateKey(now, timeZone),
       });
       if (!editability.allowed) {
+        if (editability.reason === "WEB_SALE")
+          fail(409, "WEB_SALE", "La venta está vinculada a un pedido web.");
         if (editability.reason === "DAY_CLOSED")
           fail(
             409,

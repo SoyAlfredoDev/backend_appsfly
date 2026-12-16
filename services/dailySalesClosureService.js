@@ -24,12 +24,14 @@ export async function buildDailyClosurePayload(
     prisma,
     dailySalesId = randomUUID(),
     timeZone = DEFAULT_BUSINESS_TIMEZONE,
+    web = false,
 ) {
     const { start, endExclusive } = businessDayBoundsUtc(dailySalesDay, timeZone);
     const createdAt = { gte: start, lt: endExclusive };
-    const [sales, payments, cancellations, refunds] = await Promise.all([
+    const saleChannel = web ? 'WEB' : { not: 'WEB' };
+    const [sales, payments, cancellations, allRefunds] = await Promise.all([
         prisma.sale.findMany({
-            where: closedSalesWhere(start, endExclusive),
+            where: closedSalesWhere(start, endExclusive, web),
             select: {
                 SaleDetail: { select: { saleDetailTotal: true } },
                 Payment: {
@@ -39,19 +41,24 @@ export async function buildDailyClosurePayload(
             },
         }),
         prisma.payment.findMany({
-            where: { createdAt },
+            where: { createdAt, Sale: { saleChannel } },
             select: { paymentMethod: true, paymentAmount: true },
         }),
         prisma.sale.aggregate({
-            where: { saleCancelledAt: createdAt },
+            where: { saleCancelledAt: createdAt, saleChannel },
             _count: true,
             _sum: { saleTotal: true },
         }),
         prisma.transactions.findMany({
             where: { createdAt, transactionType: TRANSACTION_TYPES.SALE_REFUND },
-            select: { transactionNewValue: true },
+            select: { transactionNewValue: true, transactionRecordId: true },
         }),
     ]);
+    const webPayments = new Set(allRefunds.length ? (await prisma.payment.findMany({
+        where: { paymentId: { in: allRefunds.map(r => r.transactionRecordId) }, Sale: { saleChannel: 'WEB' } },
+        select: { paymentId: true }
+    })).map(p => p.paymentId) : []);
+    const refunds = allRefunds.filter(r => webPayments.has(r.transactionRecordId) === web);
     let totalSales = 0;
     let pendingSalesBalance = 0;
     for (const sale of sales) {
@@ -99,7 +106,7 @@ export async function createDailyClosureForDate({
     prisma,
     dailySalesId,
     countedCash,
-    withoutCashCount = false,
+    withoutCashCount,
     timeZone = DEFAULT_BUSINESS_TIMEZONE,
 }) {
     const day = parseClosureDay(dailySalesDay, timeZone);

@@ -82,7 +82,7 @@ export const getSalesController = async (req, res) => {
             page,
             limit,
             q,
-            deliveryStatus,
+            deliveryStatus, channel: req.query.channel,
             deliveryByWorkOrders,
             timeZone: tzOf(req),
         });

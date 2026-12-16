@@ -51,12 +51,15 @@ export async function getAllPendingClosureDates(
                 'YYYY-MM-DD'
             ) AS day
             FROM (
-                SELECT "createdAt" FROM "Sale" WHERE "createdAt" < ${start}
+                SELECT "createdAt" FROM "Sale" WHERE "saleChannel" <> 'WEB' AND "createdAt" < ${start}
                 UNION ALL
-                SELECT "saleCancelledAt" FROM "Sale" WHERE "saleCancelledAt" < ${start}
+                SELECT "saleCancelledAt" FROM "Sale" WHERE "saleChannel" <> 'WEB' AND "saleCancelledAt" < ${start}
                 UNION ALL
-                SELECT "createdAt" FROM "Transactions"
-                WHERE "createdAt" < ${start} AND "transactionType" = 'SALE_REFUND'
+                SELECT "createdAt" FROM "Transactions" t
+                WHERE "createdAt" < ${start} AND "transactionType" = 'SALE_REFUND' AND NOT EXISTS (
+                    SELECT 1 FROM "Payment" p JOIN "Sale" s ON p."saleId" = s."saleId"
+                    WHERE p."paymentId" = t."transactionRecordId" AND s."saleChannel" = 'WEB'
+                )
             ) AS activity
         )
         SELECT day FROM sale_days

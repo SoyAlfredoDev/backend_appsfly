@@ -98,7 +98,8 @@ export const getSales = async (prisma, options = {}) => {
             maxLimit,
         });
 
-        const where = {};
+        const where = options.channel === 'WEB' ? { saleChannel: 'WEB' }
+            : options.channel === 'PHYSICAL' ? { saleChannel: { not: 'WEB' } } : {};
         if (deliveryStatus && deliveryStatus !== 'all') {
             where.saleCancelledAt = null;
             if (deliveryByWorkOrders) {

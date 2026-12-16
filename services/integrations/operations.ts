@@ -50,7 +50,7 @@ function sortedJson(value: unknown): unknown {
   return value;
 }
 
-export const scopes = ["customers:write", "sales:write", "payments:write"] as const;
+export const scopes = ["customers:write", "sales:write", "payments:write", "store:sync"] as const;
 export type Scope = (typeof scopes)[number];
 type Kind = "customers" | "sales" | "payments";
 
@@ -120,7 +120,8 @@ async function customer(
   return { id: saved.customerId };
 }
 
-type Context = {
+export type Context = {
+  storeId?: string;
   prisma: PrismaClient;
   keyId: string;
   businessId: string;
@@ -131,7 +132,12 @@ type Context = {
   controlDelivery: boolean;
 };
 
-async function sale(tx: Prisma.TransactionClient, data: Record<string, unknown>, context: Context) {
+async function sale(
+  web: boolean,
+  tx: Prisma.TransactionClient,
+  data: Record<string, unknown>,
+  context: Context,
+) {
   const customerId = await link(tx, "customers", data.customerExternalId);
   const rawLines = boundedArray(data.lines, 1);
   const requested = rawLines.map((line) => {
@@ -215,7 +221,7 @@ async function sale(tx: Prisma.TransactionClient, data: Record<string, unknown>,
     lines,
     payments: initialPayments.map(paymentInput),
   });
-  const { sale: saved } = await createGeneralSale({ ...context, input, transaction: tx });
+  const { sale: saved } = await createGeneralSale({ ...context, input, transaction: tx, web });
   const payments = [];
   for (const [index, payment] of input.payments.entries()) {
     const externalId = paymentIds[index];
@@ -267,6 +273,10 @@ export async function executeOperation(
   kind: Kind,
   raw: unknown,
   canRecordInitialPayments: boolean,
+  onSale?: {
+    before: (tx: Prisma.TransactionClient) => Promise<void>;
+    after: (tx: Prisma.TransactionClient, id: string) => Promise<void>;
+  },
 ) {
   const data = object(raw);
   const externalId = inputText(data.externalId, 100);
@@ -307,9 +317,11 @@ export async function executeOperation(
           "La fecha no coincide con el día operativo. Revisa la operación antes de registrarla.",
         );
       }
-      await assertSalesAllowed(tx, context.timezone);
+      if (!(kind === "sales" && onSale)) await assertSalesAllowed(tx, context.timezone);
       if (kind === "sales") {
-        result = await sale(tx, input, context);
+        await onSale?.before(tx);
+        result = await sale(Boolean(onSale), tx, input, context);
+        await onSale?.after(tx, inputText(result.id, 100));
       } else {
         if ((data.appsflySaleId === undefined) === (data.saleExternalId === undefined)) {
           throw new IntegrationError(

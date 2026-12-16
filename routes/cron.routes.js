@@ -1,3 +1,4 @@
+import { webClosingCron } from "../services/integrations/webClosingJob.js";
 import { Router } from "express";
 import {
     cronEmailCampaignsController,
@@ -5,6 +6,8 @@ import {
 } from "../controllers/cron.controller.js";
 
 const router = Router();
+
+router.get(["/cron/web-closures", "/cron/web-closures/reconcile"], webClosingCron);
 
 router.get("/cron/email-campaigns", cronEmailCampaignsController);
 router.post("/cron/email-campaigns", cronEmailCampaignsController);

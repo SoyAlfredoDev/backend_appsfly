@@ -5,8 +5,13 @@ type ClosedSaleAmounts = {
   Payment: { paymentAmount: number }[];
 };
 
-export function closedSalesWhere(start: Date, endExclusive: Date): Prisma.SaleWhereInput {
+export function closedSalesWhere(
+  start: Date,
+  endExclusive: Date,
+  web = false,
+): Prisma.SaleWhereInput {
   return {
+    saleChannel: web ? "WEB" : { not: "WEB" },
     createdAt: { gte: start, lt: endExclusive },
     OR: [{ saleCancelledAt: null }, { saleCancelledAt: { gte: endExclusive } }],
   };

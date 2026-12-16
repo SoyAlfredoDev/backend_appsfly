@@ -200,6 +200,7 @@ model ProductStock {
   productId  String  @id
   product    Product @relation(fields: [businessId, productId], references: [businessId, productId], onDelete: Cascade)
 
+  webAllocation Int?
   quantityOnHand  Int       @default(0)
   reorderPoint    Int       @default(0)
   averageUnitCost Int       @default(0)
@@ -718,6 +719,7 @@ enum InventoryReferenceType {
 enum SaleChannel {
   STANDARD
   QUICK
+  WEB
 }
 
 enum DocumentType {

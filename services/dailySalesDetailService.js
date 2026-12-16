@@ -59,7 +59,7 @@ export async function getDailySaleDetailService(
         });
     }
 
-    const payments = day ? await getPaymentByDateService(day, day, prisma, timeZone) : [];
+    const payments = day ? await getPaymentByDateService(day, day, prisma, timeZone, true) : [];
 
     const hourlySales = Array.from({ length: 24 }, (_, hour) => ({
         hour,
